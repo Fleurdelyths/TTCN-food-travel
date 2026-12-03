@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
 
@@ -9,11 +9,71 @@ type Place = {
   title: string;
   address_detail?: string | null;
   address?: string | null;
+  latitude?: number | string | null;
+  longitude?: number | string | null;
   avg_rating?: number | string | null;
   category_name?: string | null;
   province_name?: string | null;
   primary_image?: string | null;
 };
+
+type GpsStatus = "idle" | "requesting" | "granted" | "denied" | "unsupported";
+
+type FoodPreset = {
+  id: string;
+  label: string;
+  icon: string;
+  keywords: string[];
+};
+
+const FOOD_PRESETS: FoodPreset[] = [
+  { id: "all", label: "Gợi ý tất cả", icon: "✨", keywords: [] },
+  { id: "banh-mi", label: "Bánh mì & Bánh ngọt", icon: "🥖", keywords: ["bánh mì", "bánh", "tiệm bánh"] },
+  { id: "pho-bun", label: "Phở, Bún & Cơm", icon: "🍜", keywords: ["phở", "bún", "mì", "cơm"] },
+  { id: "lau-nuong", label: "Lẩu & Nướng", icon: "🍲", keywords: ["lẩu", "nướng"] },
+  { id: "hai-san", label: "Hải sản", icon: "🦐", keywords: ["hải sản", "ốc", "cá"] },
+  { id: "ca-phe", label: "Cà phê & Chill", icon: "☕", keywords: ["cà phê", "coffee", "chill"] },
+  { id: "tra-sua", label: "Trà sữa", icon: "🧋", keywords: ["trà sữa"] },
+  { id: "che-kem", label: "Chè, Kem & Sinh tố", icon: "🍨", keywords: ["chè", "kem", "sinh tố", "tàu hũ"] },
+  { id: "han-nhat", label: "Món Hàn & Nhật", icon: "🍱", keywords: ["hàn", "nhật", "tokbokki"] },
+];
+
+const MARQUEE_ITEMS = [
+  "Khám phá ẩm thực địa phương",
+  "Định vị GPS quán ngon gần bạn",
+  "Gợi ý lộ trình ăn uống thông minh",
+  "Review chân thực từ cộng đồng",
+  "Kết nối điểm ăn chính & cà phê chill",
+];
+
+function calculateDistanceKm(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) *
+      Math.cos(toRad(lat2)) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
+}
+
+function normalizeVietnamese(text: string): string {
+  return text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/g, "d")
+    .replace(/Đ/g, "D")
+    .toLowerCase();
+}
 
 type Itinerary = {
   id: string;
@@ -44,6 +104,72 @@ export default function HomePage() {
   const [loadingRoutes, setLoadingRoutes] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+
+  // GPS & "Hôm nay bạn muốn ăn gì?" state
+  const [gpsStatus, setGpsStatus] = useState<GpsStatus>("requesting");
+  const [userCoords, setUserCoords] = useState<{
+    lat: number;
+    lng: number;
+  } | null>(null);
+  const [selectedPresetId, setSelectedPresetId] = useState<string>("all");
+  const [selectedPlaceId, setSelectedPlaceId] = useState<number | null>(null);
+
+  const requestGps = useCallback(() => {
+    if (typeof window === "undefined" || !("geolocation" in navigator)) {
+      setGpsStatus("unsupported");
+      return;
+    }
+
+    setGpsStatus("requesting");
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setUserCoords({
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+        });
+        setGpsStatus("granted");
+      },
+      () => {
+        setGpsStatus("denied");
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 300000,
+      }
+    );
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("geolocation" in navigator)) {
+      queueMicrotask(() => setGpsStatus("unsupported"));
+      return;
+    }
+
+    let active = true;
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        if (!active) return;
+        setUserCoords({
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+        });
+        setGpsStatus("granted");
+      },
+      () => {
+        if (active) setGpsStatus("denied");
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 300000,
+      }
+    );
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -85,6 +211,160 @@ export default function HomePage() {
     };
   }, []);
 
+  const placesWithDistance = useMemo(() => {
+    return places.map((place) => {
+      if (!userCoords) {
+        return { ...place, distanceKm: null as number | null };
+      }
+      const lat = Number(place.latitude);
+      const lng = Number(place.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) {
+        return { ...place, distanceKm: null as number | null };
+      }
+      return {
+        ...place,
+        distanceKm: calculateDistanceKm(userCoords.lat, userCoords.lng, lat, lng),
+      };
+    });
+  }, [places, userCoords]);
+
+  const nearestProvince = useMemo(() => {
+    if (!userCoords) return null;
+    let best: { province: string; distance: number } | null = null;
+    for (const p of placesWithDistance) {
+      if (p.distanceKm !== null && p.province_name) {
+        if (!best || p.distanceKm < best.distance) {
+          best = { province: p.province_name, distance: p.distanceKm };
+        }
+      }
+    }
+    return best && best.distance <= 60 ? best.province : null;
+  }, [placesWithDistance, userCoords]);
+
+  const activePreset = useMemo(
+    () => FOOD_PRESETS.find((item) => item.id === selectedPresetId) || FOOD_PRESETS[0],
+    [selectedPresetId]
+  );
+
+  const suggestedPlaces = useMemo(() => {
+    const keywords = activePreset.keywords.map(normalizeVietnamese);
+    const filtered =
+      keywords.length === 0
+        ? placesWithDistance
+        : placesWithDistance.filter((place) => {
+            const haystack = normalizeVietnamese(
+              [place.title, place.category_name, place.address_detail, place.address]
+                .filter(Boolean)
+                .join(" ")
+            );
+            return keywords.some((kw) => haystack.includes(kw));
+          });
+
+    const sorted = [...filtered].sort((a, b) => {
+      if (a.distanceKm !== null && b.distanceKm !== null) {
+        return a.distanceKm - b.distanceKm;
+      }
+      if (a.distanceKm !== null) return -1;
+      if (b.distanceKm !== null) return 1;
+      return Number(b.avg_rating || 0) - Number(a.avg_rating || 0);
+    });
+
+    return sorted.slice(0, 6);
+  }, [placesWithDistance, activePreset]);
+
+  const selectedPlace = useMemo(
+    () => placesWithDistance.find((p) => p.id === selectedPlaceId) || null,
+    [placesWithDistance, selectedPlaceId]
+  );
+
+  const routeAnchorPlace = useMemo(() => {
+    if (selectedPlace) return selectedPlace;
+    if (selectedPresetId !== "all" && suggestedPlaces.length > 0) {
+      return suggestedPlaces[0];
+    }
+    return null;
+  }, [selectedPlace, selectedPresetId, suggestedPlaces]);
+
+  const [dynamicItineraries, setDynamicItineraries] = useState<
+    {
+      id: string;
+      stop1: { title: string; category?: string | null };
+      stop2: { title: string; category?: string | null; distanceKm?: number };
+    }[]
+  >([]);
+  const [loadingDynamicRoutes, setLoadingDynamicRoutes] = useState(false);
+
+  useEffect(() => {
+    if (!routeAnchorPlace) {
+      return;
+    }
+
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setLoadingDynamicRoutes(true);
+    });
+
+    fetch(`/api/routes/suggest?placeId=${routeAnchorPlace.id}&radiusKm=15`)
+      .then((res) => res.json())
+      .then((result) => {
+        if (!active || !result.success || !result.data) return;
+        const { anchor, recommended_order, suggestions } = result.data as {
+          anchor: { id: number; title: string; category_name?: string | null };
+          recommended_order: ("MAIN" | "DESSERT" | "SNACK")[];
+          suggestions: Record<
+            "MAIN" | "DESSERT" | "SNACK",
+            {
+              id: number;
+              title: string;
+              category_name?: string | null;
+              distance_km?: number;
+            }[]
+          >;
+        };
+
+        const nearbyStops = recommended_order
+          .flatMap((group) => suggestions[group] || [])
+          .filter((item) => item.id !== anchor.id)
+          .slice(0, 2);
+
+        setDynamicItineraries(
+          nearbyStops.map((stop) => ({
+            id: `${anchor.id}-${stop.id}`,
+            stop1: {
+              title: anchor.title,
+              category: anchor.category_name,
+            },
+            stop2: {
+              title: stop.title,
+              category: stop.category_name,
+              distanceKm: stop.distance_km,
+            },
+          }))
+        );
+      })
+      .catch(() => {
+        if (active) setDynamicItineraries([]);
+      })
+      .finally(() => {
+        if (active) setLoadingDynamicRoutes(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [routeAnchorPlace]);
+
+  const routesPageHref = useMemo(() => {
+    if (!routeAnchorPlace) return "/routes";
+    const params = new URLSearchParams({
+      startId: String(routeAnchorPlace.id),
+    });
+    if (selectedPresetId !== "all") {
+      params.set("food", activePreset.label);
+    }
+    return `/routes?${params.toString()}`;
+  }, [routeAnchorPlace, selectedPresetId, activePreset.label]);
+
   const categories = useMemo(() => {
     const counts = new Map<string, number>();
     places.forEach((place) => {
@@ -105,107 +385,441 @@ export default function HomePage() {
   }
 
   return (
-    <div className="home-page -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 lg:-mx-8 lg:-mt-8">
-      <section className="home-hero">
-        <div className="home-hero-shade" />
-        <div className="relative z-10 mx-auto flex min-h-[540px] max-w-7xl flex-col justify-center px-5 py-20 sm:px-8 lg:min-h-[600px]">
+    <div className="w-full bg-white text-[#17130e]">
+      {/* 1. HERO SECTION (SKY BLUE #89d3ec) */}
+      <section className="relative overflow-hidden bg-[#89d3ec]">
+        <div className="mx-auto max-w-[1150px] px-4 pt-14 pb-12 sm:px-6 lg:pt-20 lg:pb-14">
           <div className="max-w-3xl">
-            <span className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/10 px-4 py-2 text-sm font-semibold text-white backdrop-blur">
-              <span className="h-2 w-2 rounded-full bg-amber-300" />
-              FOOD &amp; TRAVEL · KHÁM PHÁ THEO CÁCH CỦA BẠN
-            </span>
-            <h1 className="max-w-3xl text-4xl font-black leading-[1.08] tracking-tight text-white sm:text-6xl lg:text-7xl">
-              Mỗi món ngon,
-              <br />
-              <span className="text-amber-300">một hành trình</span> đáng nhớ.
+            <div className="mb-5 flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#1c3775]">
+                <span className="inline-block h-[1.5px] w-6 bg-[#1c3775]" />
+                FOOD &amp; TRAVEL · KHÁM PHÁ THEO CÁCH CỦA BẠN
+              </span>
+
+              {gpsStatus === "granted" && userCoords && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/85 px-3.5 py-1 text-xs font-medium text-[#1c3775] shadow-xs">
+                  📍 {nearestProvince ? `Gần ${nearestProvince}` : `Vị trí (${userCoords.lat.toFixed(2)}, ${userCoords.lng.toFixed(2)})`}
+                </span>
+              )}
+              {gpsStatus === "requesting" && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-3.5 py-1 text-xs font-medium text-[#1c3775]">
+                  📡 Đang xác định vị trí GPS...
+                </span>
+              )}
+              {gpsStatus === "denied" && (
+                <button
+                  type="button"
+                  onClick={requestGps}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-xs font-medium text-[#0078d1] shadow-xs transition hover:bg-[#f2f6fb]"
+                >
+                  📍 Bật GPS để tìm quán gần bạn
+                </button>
+              )}
+            </div>
+
+            <h1 className="text-3xl font-medium leading-[1.2] tracking-tight text-[#1c3775] sm:text-5xl">
+              Mỗi món ngon,{" "}
+              <span className="font-semibold text-[#0078d1]">một hành trình</span>{" "}
+              đáng nhớ.
             </h1>
-            <p className="mt-6 max-w-xl text-base leading-7 text-white/85 sm:text-lg">
-              Tìm những địa điểm đáng thử, khám phá hương vị quanh bạn và kết
-              nối thành chuyến đi ẩm thực tiếp theo.
+
+            <p className="mt-5 max-w-xl text-base font-light leading-7 text-[#1c3775]/85">
+              Tìm những địa điểm đáng thử, khám phá hương vị quanh bạn và kết nối
+              thành chuyến đi ẩm thực tiếp theo.
             </p>
 
             <form
               onSubmit={handleSearch}
-              className="mt-9 flex max-w-2xl flex-col gap-2 rounded-2xl bg-white p-2 shadow-2xl shadow-black/20 sm:flex-row"
+              className="mt-7 flex max-w-2xl flex-col gap-2 rounded-full bg-white p-1.5 shadow-lg shadow-[#1c3775]/10 sm:flex-row"
             >
-              <label className="flex min-w-0 flex-1 items-center gap-3 px-3">
-                <span className="text-xl text-orange-500" aria-hidden="true">⌕</span>
+              <label className="flex min-w-0 flex-1 items-center gap-3 px-4">
+                <span className="text-lg text-[#0078d1]" aria-hidden="true">
+                  ⌕
+                </span>
                 <input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Bạn muốn tìm món ngon hay địa điểm nào?"
                   aria-label="Tìm món ngon hoặc địa điểm"
-                  className="h-12 min-w-0 flex-1 bg-transparent text-sm text-slate-800 outline-none placeholder:text-slate-400 sm:text-base"
+                  className="h-10 min-w-0 flex-1 bg-transparent text-sm text-[#17130e] outline-none placeholder:text-[#0b2447]/45"
                 />
               </label>
               <button
                 type="submit"
-                className="h-12 rounded-xl bg-orange-500 px-7 font-bold text-white transition hover:bg-orange-600"
+                className="dh-btn-pill-primary h-10 px-6 text-sm shrink-0"
               >
-                Khám phá ngay
+                Khám phá ngay →
               </button>
             </form>
 
-            <div className="mt-6 flex flex-wrap gap-x-6 gap-y-3 text-sm font-medium text-white/85">
-              <Link href="/places" className="transition hover:text-amber-300">Khám phá địa điểm ↗</Link>
-              <Link href="/routes" className="transition hover:text-amber-300">Tìm lộ trình ăn uống ↗</Link>
-              <Link href="/register" className="transition hover:text-amber-300">Tham gia cộng đồng ↗</Link>
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <Link
+                href="/places"
+                className="dh-btn-pill-primary px-6 py-2.5 text-sm"
+              >
+                Khám phá địa điểm →
+              </Link>
+              <Link
+                href="/routes"
+                className="dh-btn-pill-white px-6 py-2.5 text-sm"
+              >
+                Tìm lộ trình ăn uống →
+              </Link>
+            </div>
+          </div>
+
+          {/* Dải thống kê 3 cột gắn liền dưới Hero */}
+          <div className="mt-12 grid grid-cols-1 gap-4 border-t border-[#1c3775]/15 pt-7 sm:grid-cols-3">
+            <div className="text-center sm:text-left">
+              <p className="text-2xl font-semibold text-[#1c3775] sm:text-3xl">
+                {places.length > 0 ? `${places.length}+` : "10+"}
+              </p>
+              <p className="mt-1 text-xs text-[#1c3775]/75">
+                Địa điểm ẩm thực được tuyển chọn
+              </p>
+            </div>
+            <div className="text-center sm:text-left">
+              <p className="text-2xl font-semibold text-[#1c3775] sm:text-3xl">
+                {categories.length > 0 ? categories.length : "10"}
+              </p>
+              <p className="mt-1 text-xs text-[#1c3775]/75">
+                Nhóm món ăn &amp; không gian trải nghiệm
+              </p>
+            </div>
+            <div className="text-center sm:text-left">
+              <p className="text-2xl font-semibold text-[#1c3775] sm:text-3xl">
+                GPS
+              </p>
+              <p className="mt-1 text-xs text-[#1c3775]/75">
+                Định vị tức thì &amp; gợi ý quán gần bạn
+              </p>
             </div>
           </div>
         </div>
-        <div className="absolute bottom-0 left-0 right-0 z-10 h-20 bg-gradient-to-t from-[#fffdfa] to-transparent" />
       </section>
-      <div className="mx-auto max-w-7xl space-y-20 px-5 py-14 sm:px-8 lg:space-y-24 lg:py-20">
-        <section>
-          <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="home-eyebrow">BẮT ĐẦU TỪ SỞ THÍCH</p>
-              <h2 className="home-section-title">Khám phá theo khẩu vị</h2>
-              <p className="mt-2 text-slate-500">Chọn một danh mục và tìm điểm dừng chân tiếp theo.</p>
+
+      {/* 2. DẢI MARQUEE NAVY (#1c3775) */}
+      <div className="overflow-hidden bg-[#1c3775] py-3.5 text-white">
+        <div className="dh-marquee-track items-center gap-8 text-xs font-medium uppercase tracking-[0.18em] text-[#7ec8f0]">
+          {[...MARQUEE_ITEMS, ...MARQUEE_ITEMS].map((item, idx) => (
+            <span key={idx} className="inline-flex items-center gap-8 whitespace-nowrap">
+              <span>{item}</span>
+              <span className="h-1.5 w-1.5 rounded-full bg-[#0078d1]" />
+            </span>
+          ))}
+        </div>
+      </div>
+
+      {/* 3. SECTION: HÔM NAY BẠN MUỐN ĂN GÌ? (NỀN #f2f6fb) */}
+      <section className="bg-[#f2f6fb] py-14 lg:py-16">
+        <div className="mx-auto max-w-[1150px] px-4 sm:px-6">
+          <div className="grid gap-6 lg:grid-cols-12 lg:items-end">
+            <div className="lg:col-span-7">
+              <p className="dh-eyebrow">GỢI Ý THEO VỊ TRÍ &amp; SỞ THÍCH</p>
+              <h2 className="dh-section-title">
+                Hôm nay bạn{" "}
+                <span className="text-[#0078d1]">muốn ăn gì?</span>
+              </h2>
             </div>
-            <Link href="/places" className="home-text-link">Tất cả địa điểm <span aria-hidden="true">→</span></Link>
+            <div className="flex flex-col items-start gap-3 lg:col-span-5 lg:items-end lg:text-right">
+              <p className="text-sm font-light leading-6 text-[#0b2447]/65">
+                Chọn món ngon hoặc loại quán bạn đang thèm để xem các gợi ý phù hợp
+                nhất{gpsStatus === "granted" ? " ở gần vị trí hiện tại của bạn." : "."}
+              </p>
+              {gpsStatus === "granted" && userCoords ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-medium text-[#1c3775] shadow-xs">
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                  Đã bật GPS {nearestProvince ? `· ${nearestProvince}` : ""}
+                </span>
+              ) : gpsStatus === "requesting" ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-medium text-[#0078d1] shadow-xs">
+                  📡 Đang lấy vị trí GPS...
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={requestGps}
+                  className="rounded-full border border-[#0078d1]/30 bg-white px-4 py-1.5 text-xs font-medium text-[#0078d1] shadow-xs transition hover:bg-[#0078d1] hover:text-white"
+                >
+                  📍 Cho phép truy cập GPS
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* CÁC MỤC GỢI Ý MÓN ĂN PHỔ BIẾN */}
+          <div className="mt-8 flex flex-wrap gap-2.5">
+            {FOOD_PRESETS.map((preset) => {
+              const isActive = selectedPresetId === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedPresetId(preset.id);
+                    setSelectedPlaceId(null);
+                  }}
+                  className={`inline-flex items-center gap-2 rounded-full px-4 py-2 text-xs sm:text-sm font-medium transition duration-200 ${
+                    isActive
+                      ? "bg-[#0078d1] text-white shadow-md shadow-[#0078d1]/20"
+                      : "border border-[#0b2447]/12 bg-white text-[#1c3775] hover:border-[#0078d1] hover:text-[#0078d1]"
+                  }`}
+                >
+                  <span aria-hidden="true">{preset.icon}</span>
+                  <span>{preset.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* THANH HIỂN THỊ QUÁN NGƯỜI DÙNG ĐÃ CHỌN */}
+          {selectedPlace && (
+            <div className="mt-6 flex flex-col gap-4 rounded-2xl border border-[#0b2447]/10 border-l-4 border-l-[#0078d1] bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#0078d1]">
+                  ✓ Quán bạn đã chọn
+                </p>
+                <p className="mt-1 truncate text-lg font-semibold text-[#1c3775]">
+                  {selectedPlace.title}
+                </p>
+                <p className="mt-0.5 truncate text-xs text-[#0b2447]/60">
+                  {selectedPlace.distanceKm !== null
+                    ? `Cách bạn ~${selectedPlace.distanceKm.toFixed(1)} km · `
+                    : ""}
+                  {[selectedPlace.address_detail || selectedPlace.address, selectedPlace.province_name]
+                    .filter(Boolean)
+                    .join(", ")}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2.5 shrink-0">
+                <Link
+                  href={`/places/${selectedPlace.id}`}
+                  className="dh-btn-pill-primary px-5 py-2 text-xs"
+                >
+                  Xem chi tiết quán →
+                </Link>
+                <Link
+                  href={routesPageHref}
+                  className="rounded-full border border-[#0b2447]/15 bg-[#f2f6fb] px-5 py-2 text-xs font-medium text-[#1c3775] transition hover:border-[#0078d1] hover:text-[#0078d1]"
+                >
+                  Lên lộ trình đi ăn →
+                </Link>
+              </div>
+            </div>
+          )}
+
+          {!selectedPlace && selectedPresetId !== "all" && routeAnchorPlace && (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#0b2447]/10 bg-white px-5 py-3 text-xs">
+              <span className="font-medium text-[#1c3775]">
+                Đang gợi ý lộ trình theo món:{" "}
+                <strong className="text-[#0078d1]">{activePreset.label}</strong>
+              </span>
+              <Link
+                href={routesPageHref}
+                className="font-semibold text-[#0078d1] hover:underline"
+              >
+                Lên lịch trình với món này →
+              </Link>
+            </div>
+          )}
+
+          {/* LƯỚI QUÁN GỢI Ý */}
+          <div className="mt-8">
+            {loadingPlaces ? (
+              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {Array.from({ length: 3 }).map((_, index) => (
+                  <div key={index} className="h-72 animate-pulse rounded-2xl bg-white" />
+                ))}
+              </div>
+            ) : suggestedPlaces.length > 0 ? (
+              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {suggestedPlaces.map((place, index) => {
+                  const rating = ratingFor(place);
+                  const isSelected = selectedPlaceId === place.id;
+                  return (
+                    <div
+                      key={place.id}
+                      className={`group flex flex-col overflow-hidden rounded-2xl bg-white shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-md ${
+                        isSelected
+                          ? "ring-2 ring-[#0078d1]"
+                          : "border border-[#0b2447]/10"
+                      }`}
+                    >
+                      <div className="relative aspect-video overflow-hidden bg-[#f2f6fb]">
+                        <img
+                          src={imageFor(place, index)}
+                          alt={place.title}
+                          loading="lazy"
+                          className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+                        />
+                        <span className="absolute left-3 top-3 rounded-full bg-[#0078d1] px-3 py-1 text-[11px] font-medium text-white shadow-xs">
+                          {place.category_name || "Quán ăn"}
+                        </span>
+                        {place.distanceKm !== null && (
+                          <span className="absolute right-3 top-3 rounded-full bg-[#1c3775]/90 px-2.5 py-1 text-[11px] font-medium text-[#7ec8f0]">
+                            📍{" "}
+                            {place.distanceKm < 1
+                              ? `${Math.round(place.distanceKm * 1000)} m`
+                              : `${place.distanceKm.toFixed(1)} km`}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-1 flex-col justify-between p-5">
+                        <div>
+                          <div className="flex items-start justify-between gap-2">
+                            <h3 className="line-clamp-1 text-base font-semibold text-[#1c3775]">
+                              {place.title}
+                            </h3>
+                            {rating && (
+                              <span className="shrink-0 rounded-full bg-[#f2f6fb] px-2.5 py-0.5 text-xs font-semibold text-[#0078d1]">
+                                ★ {rating}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1.5 line-clamp-2 text-xs font-light leading-5 text-[#0b2447]/65">
+                            {[place.address_detail || place.address, place.province_name]
+                              .filter(Boolean)
+                              .join(", ") || "Đang cập nhật địa chỉ"}
+                          </p>
+                        </div>
+
+                        <div className="mt-4 flex items-center gap-2 border-t border-[#0b2447]/10 pt-3">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedPlaceId(isSelected ? null : place.id)
+                            }
+                            className={`flex-1 rounded-full px-4 py-2 text-xs font-medium transition ${
+                              isSelected
+                                ? "bg-[#0078d1] text-white"
+                                : "bg-[#f2f6fb] text-[#1c3775] hover:bg-[#0078d1] hover:text-white"
+                            }`}
+                          >
+                            {isSelected ? "✓ Đã chọn quán này" : "Chọn quán này"}
+                          </button>
+                          <Link
+                            href={`/places/${place.id}`}
+                            className="rounded-full border border-[#0b2447]/15 px-3.5 py-2 text-xs font-medium text-[#1c3775] transition hover:border-[#0078d1] hover:text-[#0078d1]"
+                          >
+                            Chi tiết →
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-[#0b2447]/20 bg-white p-8 text-center">
+                <p className="font-semibold text-[#1c3775]">
+                  Hiện chưa có quán nào khớp với &ldquo;{activePreset.label}&rdquo;
+                </p>
+                <p className="mt-1 text-sm font-light text-[#0b2447]/60">
+                  Bạn có thể tìm thêm trên trang Địa điểm hoặc chọn món gợi ý khác.
+                </p>
+                <div className="mt-4 flex flex-wrap justify-center gap-3">
+                  <Link
+                    href={`/places?search=${encodeURIComponent(activePreset.keywords[0] || activePreset.label)}`}
+                    className="dh-btn-pill-primary px-5 py-2 text-xs"
+                  >
+                    Tìm trên trang Địa điểm →
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPresetId("all")}
+                    className="rounded-full border border-[#0b2447]/15 bg-white px-5 py-2 text-xs font-medium text-[#1c3775] transition hover:border-[#0078d1]"
+                  >
+                    Xem tất cả gợi ý
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* 4. SECTION: KHÁM PHÁ THEO KHẨU VỊ (NỀN TRẮNG #ffffff) */}
+      <section className="bg-white py-14 lg:py-16">
+        <div className="mx-auto max-w-[1150px] px-4 sm:px-6">
+          <div className="mb-8 grid gap-6 lg:grid-cols-12 lg:items-end">
+            <div className="lg:col-span-7">
+              <p className="dh-eyebrow">BẮT ĐẦU TỪ SỞ THÍCH</p>
+              <h2 className="dh-section-title">
+                Khám phá theo{" "}
+                <span className="text-[#0078d1]">khẩu vị</span>
+              </h2>
+            </div>
+            <div className="lg:col-span-5 lg:text-right">
+              <p className="text-sm font-light text-[#0b2447]/65">
+                Chọn một danh mục và tìm điểm dừng chân tiếp theo.
+              </p>
+            </div>
           </div>
 
           {loadingPlaces ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              {Array.from({ length: 6 }).map((_, index) => <div key={index} className="h-28 animate-pulse rounded-2xl bg-orange-50" />)}
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+              {Array.from({ length: 6 }).map((_, index) => (
+                <div key={index} className="h-28 animate-pulse rounded-2xl bg-[#f2f6fb]" />
+              ))}
             </div>
           ) : categories.length ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
               {categories.map(([name], index) => (
                 <Link
                   key={name}
                   href={`/places?search=${encodeURIComponent(name)}`}
-                  className="group rounded-2xl border border-orange-100 bg-white p-5 transition duration-200 hover:-translate-y-1 hover:border-orange-300 hover:shadow-lg hover:shadow-orange-100"
+                  className="group rounded-2xl border border-[#0b2447]/10 bg-white p-5 transition duration-200 hover:-translate-y-1 hover:border-[#0078d1] hover:shadow-md"
                 >
-                  <span className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-orange-50 text-2xl transition group-hover:bg-orange-100">
+                  <span className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-[#f2f6fb] text-2xl transition group-hover:bg-[#89d3ec]/40">
                     {["🍜", "🍲", "☕", "🥐", "🍰", "🥗"][index % 6]}
                   </span>
-                  <span className="block font-bold text-slate-800">{name}</span>
-                  <span className="mt-1 block text-xs text-slate-500">Xem địa điểm <span aria-hidden="true">↗</span></span>
+                  <span className="block text-sm font-semibold text-[#1c3775] group-hover:text-[#0078d1]">
+                    {name}
+                  </span>
+                  <span className="mt-1 block text-xs text-[#0b2447]/55">
+                    Xem địa điểm →
+                  </span>
                 </Link>
               ))}
             </div>
           ) : (
-            <div className="rounded-2xl border border-dashed border-orange-200 bg-orange-50/50 p-7 text-center text-sm text-slate-500">
+            <div className="rounded-2xl border border-dashed border-[#0b2447]/20 bg-[#f2f6fb] p-7 text-center text-sm text-[#0b2447]/60">
               Danh mục sẽ hiển thị khi cơ sở dữ liệu có địa điểm.
             </div>
           )}
-        </section>
 
-        <section>
-          <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="home-eyebrow">ĐƯỢC LẤY TỪ DỮ LIỆU THỰC</p>
-              <h2 className="home-section-title">Điểm đến đáng khám phá</h2>
-              <p className="mt-2 text-slate-500">Những địa điểm đang có trong hệ thống Food &amp; Travel.</p>
+          <div className="mt-8 text-center">
+            <Link href="/places" className="dh-btn-pill-white border border-[#0b2447]/10 px-6 py-2.5 text-sm">
+              Tất cả địa điểm →
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. SECTION: ĐIỂM ĐẾN ĐÁNG KHÁM PHÁ (NỀN NAVY TỐI #1c3775) */}
+      <section className="bg-[#1c3775] py-16 text-white">
+        <div className="mx-auto max-w-[1150px] px-4 sm:px-6">
+          <div className="mb-9 grid gap-6 lg:grid-cols-12 lg:items-end">
+            <div className="lg:col-span-7">
+              <p className="dh-eyebrow dh-eyebrow-light">ĐƯỢC LẤY TỪ DỮ LIỆU THỰC</p>
+              <h2 className="mt-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+                Điểm đến{" "}
+                <span className="text-[#7ec8f0]">đáng khám phá</span>
+              </h2>
             </div>
-            <Link href="/places" className="home-text-link">Khám phá tất cả <span aria-hidden="true">→</span></Link>
+            <div className="lg:col-span-5 lg:text-right">
+              <p className="text-sm font-light text-white/75">
+                Những địa điểm đang có trong hệ thống Food &amp; Travel.
+              </p>
+            </div>
           </div>
 
           {loadingPlaces ? (
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-              {Array.from({ length: 3 }).map((_, index) => <div key={index} className="h-80 animate-pulse rounded-3xl bg-orange-50" />)}
+              {Array.from({ length: 3 }).map((_, index) => (
+                <div key={index} className="h-80 animate-pulse rounded-2xl bg-white/10" />
+              ))}
             </div>
           ) : featuredPlaces.length ? (
             <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -215,30 +829,42 @@ export default function HomePage() {
                   <Link
                     href={`/places/${place.id}`}
                     key={place.id}
-                    className="group overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-sm transition duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-slate-200/70"
+                    className="group overflow-hidden rounded-2xl bg-white text-[#17130e] shadow-lg transition duration-300 hover:-translate-y-1"
                   >
-                    <div className="relative h-56 overflow-hidden bg-orange-50">
+                    <div className="relative aspect-video overflow-hidden bg-[#f2f6fb]">
                       <img
                         src={imageFor(place, index)}
                         alt={place.title}
                         loading="lazy"
                         className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                       />
-                      <span className="absolute left-4 top-4 rounded-full bg-white/95 px-3 py-1.5 text-xs font-bold text-orange-700 shadow-sm">
+                      <span className="absolute left-3.5 top-3.5 rounded-full bg-[#0078d1] px-3 py-1 text-[11px] font-medium text-white shadow-xs">
                         {place.category_name || "Địa điểm ẩm thực"}
                       </span>
                     </div>
                     <div className="p-5">
                       <div className="flex items-start justify-between gap-3">
-                        <h3 className="line-clamp-1 text-lg font-extrabold text-slate-900 transition group-hover:text-orange-600">{place.title}</h3>
-                        {rating && <span className="shrink-0 rounded-lg bg-amber-50 px-2 py-1 text-xs font-bold text-amber-700">★ {rating}</span>}
+                        <h3 className="line-clamp-1 text-base font-semibold text-[#1c3775] transition group-hover:text-[#0078d1]">
+                          {place.title}
+                        </h3>
+                        {rating && (
+                          <span className="shrink-0 rounded-full bg-[#f2f6fb] px-2.5 py-0.5 text-xs font-semibold text-[#0078d1]">
+                            ★ {rating}
+                          </span>
+                        )}
                       </div>
-                      <p className="mt-2 line-clamp-2 min-h-10 text-sm leading-5 text-slate-500">
-                        {[place.address_detail || place.address, place.province_name].filter(Boolean).join(", ") || "Thông tin địa chỉ đang được cập nhật"}
+                      <p className="mt-2 line-clamp-2 min-h-10 text-xs font-light leading-5 text-[#0b2447]/65">
+                        {[place.address_detail || place.address, place.province_name]
+                          .filter(Boolean)
+                          .join(", ") || "Thông tin địa chỉ đang được cập nhật"}
                       </p>
-                      <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-4 text-sm">
-                        <span className="font-semibold text-slate-600">Xem thông tin địa điểm</span>
-                        <span className="font-bold text-orange-500 transition group-hover:translate-x-1">→</span>
+                      <div className="mt-4 flex items-center justify-between border-t border-[#0b2447]/10 pt-3.5 text-xs">
+                        <span className="font-medium text-[#0b2447]/65">
+                          Xem thông tin địa điểm
+                        </span>
+                        <span className="font-semibold text-[#0078d1] transition group-hover:translate-x-1">
+                          →
+                        </span>
                       </div>
                     </div>
                   </Link>
@@ -246,73 +872,253 @@ export default function HomePage() {
               })}
             </div>
           ) : (
-            <div className="rounded-2xl border border-dashed border-orange-200 bg-orange-50/50 p-8 text-center">
-              <p className="font-semibold text-slate-700">Chưa có địa điểm để hiển thị</p>
-              <p className="mt-1 text-sm text-slate-500">{error || "Khi có dữ liệu trong MySQL, các địa điểm sẽ tự động xuất hiện tại đây."}</p>
-              <Link href="/places" className="mt-4 inline-flex font-bold text-orange-600 hover:underline">Mở danh sách địa điểm →</Link>
-            </div>
-          )}
-          {error && featuredPlaces.length > 0 && <p className="mt-3 text-sm text-amber-700">{error}</p>}
-        </section>
-
-        <section className="overflow-hidden rounded-[2rem] bg-[#172a25] text-white">
-          <div className="grid lg:grid-cols-[0.9fr_1.1fr]">
-            <div className="flex flex-col justify-center p-8 sm:p-10 lg:p-12">
-              <p className="mb-3 text-xs font-extrabold tracking-[0.2em] text-amber-300">ĐI ĂN CÓ KẾ HOẠCH</p>
-              <h2 className="text-3xl font-black leading-tight sm:text-4xl">Một buổi đi chơi, nhiều điểm ngon.</h2>
-              <p className="mt-4 max-w-md leading-7 text-white/70">
-                Khám phá gợi ý kết hợp địa điểm ăn chính và điểm cà phê hoặc tráng miệng từ dữ liệu địa điểm của hệ thống.
+            <div className="rounded-2xl border border-dashed border-white/25 bg-white/5 p-8 text-center">
+              <p className="font-semibold text-white">Chưa có địa điểm để hiển thị</p>
+              <p className="mt-1 text-sm text-white/70">
+                {error || "Khi có dữ liệu trong MySQL, các địa điểm sẽ tự động xuất hiện tại đây."}
               </p>
-              <Link href="/routes" className="mt-7 inline-flex w-fit items-center gap-3 rounded-xl bg-amber-300 px-5 py-3 font-extrabold text-slate-900 transition hover:bg-amber-200">
-                Xem gợi ý lộ trình <span aria-hidden="true">→</span>
+              <Link href="/places" className="mt-4 inline-flex font-semibold text-[#7ec8f0] hover:underline">
+                Mở danh sách địa điểm →
               </Link>
             </div>
-            <div className="relative min-h-[300px] overflow-hidden bg-[#263d35] p-6 sm:p-8">
-              <div className="absolute -right-12 -top-16 h-64 w-64 rounded-full border-[36px] border-white/5" />
-              {loadingRoutes ? (
-                <div className="relative grid h-full gap-3">
-                  <div className="h-28 animate-pulse rounded-2xl bg-white/10" />
-                  <div className="h-28 animate-pulse rounded-2xl bg-white/10" />
-                </div>
-              ) : itineraries.length ? (
-                <div className="relative space-y-3">
-                  {itineraries.map((route, index) => (
-                    <div key={route.id} className="rounded-2xl border border-white/10 bg-white/10 p-4 backdrop-blur">
-                      <div className="mb-3 flex items-center justify-between gap-3">
-                        <span className="text-xs font-bold uppercase tracking-wider text-amber-300">Gợi ý {index + 1}</span>
-                        <span className="text-xs text-white/50">Lộ trình ăn uống</span>
-                      </div>
-                      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                        <div className="min-w-0">
-                          <p className="text-[11px] text-white/55">ĐIỂM DỪNG 01</p>
-                          <p className="mt-1 line-clamp-2 text-sm font-bold">{route.main_food.title}</p>
-                        </div>
-                        <span className="text-amber-300">→</span>
-                        <div className="min-w-0 text-right">
-                          <p className="text-[11px] text-white/55">ĐIỂM DỪNG 02</p>
-                          <p className="mt-1 line-clamp-2 text-sm font-bold">{route.dessert.title}</p>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="relative flex h-full min-h-[250px] flex-col items-center justify-center text-center">
-                  <span className="text-5xl">🥢</span>
-                  <p className="mt-4 font-bold">Lộ trình tiếp theo đang chờ bạn</p>
-                  <p className="mt-1 max-w-xs text-sm text-white/60">Mở trang lộ trình để xem các gợi ý hiện có theo khu vực.</p>
-                  <Link href="/routes" className="mt-4 text-sm font-bold text-amber-300 hover:underline">Khám phá lộ trình →</Link>
-                </div>
-              )}
+          )}
+          {error && featuredPlaces.length > 0 && (
+            <p className="mt-3 text-sm text-amber-200">{error}</p>
+          )}
+
+          <div className="mt-9 text-center">
+            <Link href="/places" className="dh-btn-pill-white px-7 py-2.5 text-sm">
+              Khám phá tất cả →
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* 6. SECTION: ĐI ĂN CÓ KẾ HOẠCH / GỢI Ý LỘ TRÌNH (NỀN #f2f6fb) */}
+      <section className="bg-[#f2f6fb] py-16">
+        <div className="mx-auto max-w-[1150px] px-4 sm:px-6">
+          <div className="mb-8 grid gap-6 lg:grid-cols-12 lg:items-end">
+            <div className="lg:col-span-7">
+              <p className="dh-eyebrow">ĐI ĂN CÓ KẾ HOẠCH</p>
+              <h2 className="dh-section-title">
+                {routeAnchorPlace ? (
+                  <>
+                    Lộ trình từ{" "}
+                    <span className="text-[#0078d1]">{routeAnchorPlace.title}</span>
+                  </>
+                ) : (
+                  <>
+                    Một buổi đi chơi,{" "}
+                    <span className="text-[#0078d1]">nhiều điểm ngon.</span>
+                  </>
+                )}
+              </h2>
+            </div>
+            <div className="lg:col-span-5 lg:text-right">
+              <p className="text-sm font-light text-[#0b2447]/65">
+                {routeAnchorPlace
+                  ? `Các chặng được gợi ý tự động theo món bạn chọn và những quán ngon gần ${routeAnchorPlace.title} nhất.`
+                  : "Khám phá gợi ý kết hợp địa điểm ăn chính và điểm cà phê hoặc tráng miệng từ dữ liệu địa điểm của hệ thống."}
+              </p>
             </div>
           </div>
-        </section>
-      </div>
-      <footer className="border-t border-orange-100 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-5 py-8 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-          <span className="font-extrabold text-slate-800">Food <span className="text-orange-500">&amp;</span> Travel</span>
-          <span>Khám phá ẩm thực · Kết nối hành trình</span>
-          <div className="flex gap-5"><Link href="/places" className="hover:text-orange-600">Địa điểm</Link><Link href="/routes" className="hover:text-orange-600">Lộ trình</Link><Link href="/register" className="hover:text-orange-600">Đăng ký</Link></div>
+
+          {loadingRoutes || (routeAnchorPlace && loadingDynamicRoutes) ? (
+            <div className="grid gap-5 md:grid-cols-2">
+              <div className="h-36 animate-pulse rounded-2xl bg-white" />
+              <div className="h-36 animate-pulse rounded-2xl bg-white" />
+            </div>
+          ) : routeAnchorPlace && dynamicItineraries.length > 0 ? (
+            <div className="grid gap-5 md:grid-cols-2">
+              {dynamicItineraries.map((route, index) => (
+                <Link
+                  key={route.id}
+                  href={routesPageHref}
+                  className={`group block rounded-2xl border border-[#0b2447]/10 border-l-4 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:shadow-md ${
+                    index % 2 === 0 ? "border-l-[#0078d1]" : "border-l-amber-500"
+                  }`}
+                >
+                  <div className="mb-4 flex items-center justify-between gap-3">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-[#0078d1]">
+                      Chặng gợi ý {index + 1}
+                    </span>
+                    <span className="rounded-full bg-[#f2f6fb] px-3 py-1 text-xs font-medium text-[#1c3775]">
+                      {route.stop2.distanceKm !== undefined
+                        ? `Cách nhau ~${route.stop2.distanceKm} km`
+                        : "Quán gần đó"}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[11px] uppercase tracking-wider text-[#0b2447]/50">
+                        ĐIỂM DỪNG 01
+                      </p>
+                      <p className="mt-1 line-clamp-2 text-sm font-semibold text-[#1c3775]">
+                        {route.stop1.title}
+                      </p>
+                    </div>
+                    <span className="text-lg font-bold text-[#0078d1]">→</span>
+                    <div className="min-w-0 text-right">
+                      <p className="text-[11px] uppercase tracking-wider text-[#0b2447]/50">
+                        ĐIỂM DỪNG 02 · {route.stop2.category || "Gần đó"}
+                      </p>
+                      <p className="mt-1 line-clamp-2 text-sm font-semibold text-[#1c3775]">
+                        {route.stop2.title}
+                      </p>
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          ) : itineraries.length ? (
+            <div className="grid gap-5 md:grid-cols-2">
+              {itineraries.map((route, index) => (
+                <Link
+                  key={route.id}
+                  href={routesPageHref}
+                  className={`group block rounded-2xl border border-[#0b2447]/10 border-l-4 bg-white p-6 shadow-sm transition hover:-translate-y-1 hover:shadow-md ${
+                    index % 2 === 0 ? "border-l-[#0078d1]" : "border-l-emerald-500"
+                  }`}
+                >
+                  <div className="mb-4 flex items-center justify-between gap-3">
+                    <span className="text-xs font-semibold uppercase tracking-wider text-[#0078d1]">
+                      Gợi ý {index + 1}
+                    </span>
+                    <span className="text-xs text-[#0b2447]/50">Lộ trình ăn uống</span>
+                  </div>
+                  <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
+                    <div className="min-w-0">
+                      <p className="text-[11px] uppercase tracking-wider text-[#0b2447]/50">
+                        ĐIỂM DỪNG 01
+                      </p>
+                      <p className="mt-1 line-clamp-2 text-sm font-semibold text-[#1c3775]">
+                        {route.main_food.title}
+                      </p>
+                    </div>
+                    <span className="text-lg font-bold text-[#0078d1]">→</span>
+                    <div className="min-w-0 text-right">
+                      <p className="text-[11px] uppercase tracking-wider text-[#0b2447]/50">
+                        ĐIỂM DỪNG 02
+                      </p>
+                      <p className="mt-1 line-clamp-2 text-sm font-semibold text-[#1c3775]">
+                        {route.dessert.title}
+                      </p>
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-dashed border-[#0b2447]/20 bg-white p-8 text-center">
+              <span className="text-4xl">🥢</span>
+              <p className="mt-3 font-semibold text-[#1c3775]">
+                Lộ trình tiếp theo đang chờ bạn
+              </p>
+              <p className="mt-1 text-sm font-light text-[#0b2447]/60">
+                Mở trang lộ trình để xem các gợi ý hiện có theo khu vực.
+              </p>
+            </div>
+          )}
+
+          <div className="mt-8 text-center">
+            <Link
+              href={routesPageHref}
+              className="dh-btn-pill-primary px-7 py-2.5 text-sm"
+            >
+              {routeAnchorPlace ? "Mở chi tiết lộ trình này →" : "Xem gợi ý lộ trình →"}
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* 7. PRE-FOOTER CTA BANNER (#0078d1) */}
+      <section className="bg-[#0078d1] py-12 text-white">
+        <div className="mx-auto max-w-[1150px] px-4 text-center sm:px-6">
+          <h2 className="text-2xl font-semibold sm:text-3xl">
+            Chia sẻ trải nghiệm ẩm thực của riêng bạn
+          </h2>
+          <p className="mx-auto mt-2 max-w-xl text-sm font-light text-white/85">
+            Đọc review từ cộng đồng hoặc viết bài chia sẻ những quán ăn ngon bạn vừa khám phá.
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            <Link href="/blogs" className="dh-btn-pill-white px-6 py-2.5 text-sm">
+              Khám phá Blog →
+            </Link>
+            <Link
+              href="/blogs/create"
+              className="rounded-full border border-white/40 px-6 py-2.5 text-sm font-medium text-white transition hover:bg-white/10"
+            >
+              + Viết bài chia sẻ
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* 8. FOOTER NAVY (#1c3775) */}
+      <footer className="bg-[#1c3775] py-10 text-white">
+        <div className="mx-auto max-w-[1150px] px-4 sm:px-6">
+          <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-12">
+            <div className="lg:col-span-5">
+              <span className="text-xl font-bold tracking-tight text-white">
+                Food <span className="text-[#7ec8f0]">&amp;</span> Travel
+              </span>
+              <p className="mt-3 max-w-sm text-xs font-light leading-6 text-white/75">
+                Khám phá ẩm thực · Kết nối hành trình. Tìm kiếm quán ăn ngon theo
+                vị trí GPS và lên lộ trình trải nghiệm dễ dàng.
+              </p>
+            </div>
+
+            <div className="lg:col-span-4">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-[#7ec8f0]">
+                Khám phá
+              </h3>
+              <ul className="mt-3 space-y-2 text-xs text-white/80">
+                <li>
+                  <Link href="/places" className="hover:text-white">
+                    Địa điểm ăn uống
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/routes" className="hover:text-white">
+                    Gợi ý lộ trình
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/blogs" className="hover:text-white">
+                    Blog cộng đồng
+                  </Link>
+                </li>
+              </ul>
+            </div>
+
+            <div className="lg:col-span-3">
+              <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-[#7ec8f0]">
+                Tài khoản
+              </h3>
+              <ul className="mt-3 space-y-2 text-xs text-white/80">
+                <li>
+                  <Link href="/login" className="hover:text-white">
+                    Đăng nhập
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/register" className="hover:text-white">
+                    Đăng ký
+                  </Link>
+                </li>
+                <li>
+                  <Link href="/my-blogs" className="hover:text-white">
+                    Bài viết của tôi
+                  </Link>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="mt-8 flex flex-col gap-2 border-t border-white/15 pt-5 text-xs text-white/60 sm:flex-row sm:items-center sm:justify-between">
+            <span>© Food &amp; Travel Recommendation</span>
+            <span>Khám phá ẩm thực · Kết nối hành trình</span>
+          </div>
         </div>
       </footer>
     </div>

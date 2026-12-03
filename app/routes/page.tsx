@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import type { MapStop } from "@/components/routes/RouteMap";
@@ -39,9 +39,9 @@ interface SuggestResponse {
 }
 
 const GROUP_LABELS: Record<MealGroup, { label: string; badge: string }> = {
-  MAIN: { label: "Món chính", badge: "bg-orange-500/20 text-orange-300 border-orange-500/30" },
-  DESSERT: { label: "Tráng miệng & Cà phê", badge: "bg-amber-500/20 text-amber-300 border-amber-500/30" },
-  SNACK: { label: "Ăn vặt", badge: "bg-pink-500/20 text-pink-300 border-pink-500/30" },
+  MAIN: { label: "Món chính", badge: "bg-[#0078d1]/10 text-[#0078d1] border-[#0078d1]/25" },
+  DESSERT: { label: "Tráng miệng & Cà phê", badge: "bg-amber-50 text-amber-700 border-amber-200" },
+  SNACK: { label: "Ăn vặt", badge: "bg-emerald-50 text-emerald-700 border-emerald-200" },
 };
 
 function formatGoogleMapsStop(stop: MapStop): string {
@@ -72,6 +72,8 @@ export default function RoutesPage() {
   const [loadingPlaces, setLoadingPlaces] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [radiusKm, setRadiusKm] = useState(5);
+  const [selectedFoodLabel, setSelectedFoodLabel] = useState("");
+  const autoPopulateRef = useRef(false);
 
   const [selectedStartId, setSelectedStartId] = useState<number | null>(null);
   const [suggestData, setSuggestData] = useState<SuggestResponse | null>(null);
@@ -96,12 +98,18 @@ export default function RoutesPage() {
         );
         setAllPlaces(validPlaces);
 
-        const startParam = Number(
-          new URLSearchParams(window.location.search).get("startId"),
-        );
-        const initialPlace =
-          validPlaces.find((p) => p.id === startParam) || validPlaces[0];
+        const urlParams = new URLSearchParams(window.location.search);
+        const startParam = Number(urlParams.get("startId"));
+        const foodParam = (urlParams.get("food") || "").trim();
+        if (foodParam) {
+          setSelectedFoodLabel(foodParam);
+        }
+        const matchedStart = validPlaces.find((p) => p.id === startParam);
+        const initialPlace = matchedStart || validPlaces[0];
         if (initialPlace) {
+          if (matchedStart) {
+            autoPopulateRef.current = true;
+          }
           setLoadingSuggest(true);
           setSelectedStartId(initialPlace.id);
         }
@@ -132,11 +140,20 @@ export default function RoutesPage() {
         const data: SuggestResponse = result.data;
         setSuggestError("");
         setSuggestData(data);
-        setActiveGroup(data.recommended_order[0] || "DESSERT");
+        const preferredGroup = data.recommended_order[0] || "DESSERT";
+        setActiveGroup(preferredGroup);
         setItineraryStops((prev) => {
           if (prev.length > 0 && prev[0].id === data.anchor.id) return prev;
+          if (autoPopulateRef.current) {
+            const firstNearby =
+              data.recommended_order
+                .flatMap((group) => data.suggestions[group] || [])
+                .find((item) => item.id !== data.anchor.id) || null;
+            return firstNearby ? [data.anchor, firstNearby] : [data.anchor];
+          }
           return [data.anchor];
         });
+        autoPopulateRef.current = false;
       })
       .catch(() => {
         if (active) setSuggestError("Lỗi kết nối khi tìm quán gần nhất.");
@@ -203,23 +220,29 @@ export default function RoutesPage() {
   const currentSuggestions = suggestData?.suggestions[activeGroup] || [];
 
   return (
-    <div className="min-h-screen w-full bg-slate-950 text-slate-100 pb-16">
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 space-y-6">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+    <div className="min-h-screen w-full bg-[#f2f6fb] text-[#17130e] pb-16">
+      <div className="bg-[#89d3ec] text-[#1c3775] py-10 px-4 sm:px-6">
+        <div className="mx-auto max-w-[1150px] flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
-            <p className="text-xs font-bold uppercase tracking-widest text-orange-400">
+            <p className="inline-flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#1c3775]">
+              <span className="inline-block h-[1.5px] w-6 bg-[#1c3775]" />
               Workflow Gợi Ý Lộ Trình Thông Minh
             </p>
-            <h1 className="mt-1 text-2xl font-extrabold text-white sm:text-3xl">
+            <h1 className="mt-2 text-2xl font-semibold text-[#1c3775] sm:text-3xl">
               Chọn Quán Gốc &amp; Khám Phá Điểm Dừng Gần Nhất
             </h1>
-            <p className="mt-1 text-sm text-slate-400">
+            <p className="mt-1.5 text-sm font-light text-[#1c3775]/80 max-w-2xl">
               Chọn quán muốn ăn trước, hệ thống tự tìm quán tráng miệng, ăn vặt hoặc món chính gần nhất xung quanh và vẽ đường đi trực quan.
             </p>
+            {selectedFoodLabel && (
+              <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1 text-xs font-medium text-[#0078d1] shadow-xs">
+                🍽️ Đang gợi ý lộ trình cho món: {selectedFoodLabel}
+              </span>
+            )}
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
-            <label htmlFor="radius" className="text-sm font-medium text-slate-300">
+          <div className="flex items-center gap-3 shrink-0 rounded-full bg-white px-4 py-2 shadow-xs">
+            <label htmlFor="radius" className="text-xs font-medium text-[#1c3775]">
               Bán kính tìm:
             </label>
             <select
@@ -229,7 +252,7 @@ export default function RoutesPage() {
                 if (selectedStartId) setLoadingSuggest(true);
                 setRadiusKm(Number(e.target.value));
               }}
-              className="rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white outline-none focus:border-orange-500"
+              className="rounded-full bg-[#f2f6fb] px-3 py-1 text-xs font-semibold text-[#0078d1] outline-none"
             >
               <option value={2}>2 km</option>
               <option value={5}>5 km</option>
@@ -238,17 +261,19 @@ export default function RoutesPage() {
             </select>
           </div>
         </div>
+      </div>
 
+      <div className="mx-auto max-w-[1150px] px-4 pt-8 sm:px-6">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           {/* Cột trái: Bước 1 & Bước 2 */}
           <div className="space-y-6 lg:col-span-5">
             {/* Bước 1 */}
-            <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-4">
+            <section className="rounded-2xl border border-[#0b2447]/10 bg-white p-5 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-white">
+                <h2 className="text-base font-semibold text-[#1c3775]">
                   1. Chọn quán muốn ăn đầu tiên
                 </h2>
-                <span className="text-xs text-slate-400">
+                <span className="text-xs text-[#0b2447]/55">
                   {filteredPlaces.length} địa điểm
                 </span>
               </div>
@@ -258,11 +283,11 @@ export default function RoutesPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm tên quán, địa chỉ, danh mục..."
-                className="w-full rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-sm text-white placeholder-slate-400 outline-none focus:border-orange-500"
+                className="w-full rounded-full border border-[#0b2447]/15 bg-[#f2f6fb] px-4 py-2 text-sm text-[#17130e] placeholder-[#0b2447]/45 outline-none focus:border-[#0078d1]"
               />
 
               {loadingPlaces ? (
-                <div className="py-6 text-center text-sm text-slate-400">
+                <div className="py-6 text-center text-sm text-[#0b2447]/60">
                   Đang tải danh sách quán...
                 </div>
               ) : (
@@ -276,26 +301,26 @@ export default function RoutesPage() {
                         onClick={() => handleSelectStart(place)}
                         className={`w-full rounded-xl border p-3 text-left transition ${
                           isSelected
-                            ? "border-orange-500 bg-orange-500/10"
-                            : "border-slate-800 bg-slate-950/60 hover:border-slate-700"
+                            ? "border-[#0078d1] bg-[#f2f6fb]"
+                            : "border-[#0b2447]/10 bg-white hover:border-[#0078d1]/50"
                         }`}
                       >
                         <div className="flex items-start justify-between gap-2">
-                          <span className="font-semibold text-sm text-white line-clamp-1">
+                          <span className="font-semibold text-sm text-[#1c3775] line-clamp-1">
                             {place.title}
                           </span>
-                          <span className="shrink-0 text-xs font-bold text-amber-400">
+                          <span className="shrink-0 text-xs font-semibold text-[#0078d1]">
                             ★ {place.avg_rating ? Number(place.avg_rating).toFixed(1) : "0.0"}
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-slate-400 line-clamp-1">
+                        <p className="mt-1 text-xs text-[#0b2447]/60 line-clamp-1">
                           {place.category_name || "Ẩm thực"} · {place.address_detail || "Chưa có địa chỉ"}
                         </p>
                       </button>
                     );
                   })}
                   {filteredPlaces.length === 0 && (
-                    <p className="py-4 text-center text-xs text-slate-400">
+                    <p className="py-4 text-center text-xs text-[#0b2447]/55">
                       Không tìm thấy quán phù hợp.
                     </p>
                   )}
@@ -304,21 +329,21 @@ export default function RoutesPage() {
             </section>
 
             {/* Bước 2 */}
-            <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-4">
+            <section className="rounded-2xl border border-[#0b2447]/10 bg-white p-5 shadow-sm space-y-4">
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-base font-bold text-white">
+                  <h2 className="text-base font-semibold text-[#1c3775]">
                     2. Gợi ý quán gần nhất xung quanh
                   </h2>
                   {suggestData && (
                     <span
-                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${GROUP_LABELS[anchorGroup].badge}`}
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${GROUP_LABELS[anchorGroup].badge}`}
                     >
                       Quán gốc: {GROUP_LABELS[anchorGroup].label}
                     </span>
                   )}
                 </div>
-                <p className="mt-1 text-xs text-slate-400">
+                <p className="mt-1 text-xs text-[#0b2447]/60">
                   Chọn thêm điểm dừng để nối vào lộ trình trên bản đồ.
                 </p>
               </div>
@@ -332,10 +357,10 @@ export default function RoutesPage() {
                       key={group}
                       type="button"
                       onClick={() => setActiveGroup(group)}
-                      className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
                         active
-                          ? "bg-orange-500 text-white"
-                          : "border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700"
+                          ? "bg-[#0078d1] text-white"
+                          : "border border-[#0b2447]/15 bg-[#f2f6fb] text-[#1c3775] hover:border-[#0078d1]"
                       }`}
                     >
                       {GROUP_LABELS[group].label} ({count})
@@ -345,15 +370,15 @@ export default function RoutesPage() {
               </div>
 
               {loadingSuggest ? (
-                <div className="py-8 text-center text-sm text-slate-400">
+                <div className="py-8 text-center text-sm text-[#0b2447]/60">
                   Đang tìm các quán gần nhất...
                 </div>
               ) : suggestError ? (
-                <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
+                <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
                   {suggestError}
                 </div>
               ) : currentSuggestions.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-700 p-6 text-center text-xs text-slate-400">
+                <div className="rounded-xl border border-dashed border-[#0b2447]/20 p-6 text-center text-xs text-[#0b2447]/60">
                   Không có quán {GROUP_LABELS[activeGroup].label.toLowerCase()} nào trong bán kính {radiusKm} km. Thử tăng bán kính lên nhé!
                 </div>
               ) : (
@@ -363,18 +388,18 @@ export default function RoutesPage() {
                     return (
                       <div
                         key={place.id}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3"
+                        className="flex items-center justify-between gap-3 rounded-xl border border-[#0b2447]/10 bg-[#f2f6fb]/60 p-3"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <span className="truncate text-sm font-semibold text-white">
+                            <span className="truncate text-sm font-semibold text-[#1c3775]">
                               {place.title}
                             </span>
-                            <span className="shrink-0 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                            <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
                               {place.distance_km} km
                             </span>
                           </div>
-                          <p className="mt-1 truncate text-xs text-slate-400">
+                          <p className="mt-1 truncate text-xs text-[#0b2447]/60">
                             ★ {place.avg_rating ? Number(place.avg_rating).toFixed(1) : "0.0"} · {place.address_detail}
                           </p>
                         </div>
@@ -382,10 +407,10 @@ export default function RoutesPage() {
                         <button
                           type="button"
                           onClick={() => toggleStop(place)}
-                          className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                          className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
                             added
-                              ? "border border-slate-600 bg-slate-800 text-slate-200 hover:bg-slate-700"
-                              : "bg-orange-500 text-white hover:bg-orange-600"
+                              ? "border border-[#0b2447]/20 bg-white text-[#1c3775] hover:border-red-400 hover:text-red-600"
+                              : "bg-[#0078d1] text-white hover:bg-[#0063ad]"
                           }`}
                         >
                           {added ? "Bỏ chọn" : "+ Thêm"}
@@ -400,18 +425,18 @@ export default function RoutesPage() {
 
           {/* Cột phải: Bước 3 - Bản đồ & Danh sách chặng */}
           <div className="space-y-6 lg:col-span-7">
-            <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5 space-y-4">
+            <section className="rounded-2xl border border-[#0b2447]/10 bg-white p-5 shadow-sm space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-white">
+                  <h2 className="text-base font-semibold text-[#1c3775]">
                     3. Bản đồ lộ trình trực quan ({itineraryStops.length} điểm)
                   </h2>
                   {routeInfo ? (
-                    <p className="mt-0.5 text-xs text-emerald-400 font-medium">
+                    <p className="mt-0.5 text-xs text-emerald-700 font-medium">
                       Tổng quãng đường thực tế: ~{routeInfo.distanceKm} km · Di chuyển khoảng {routeInfo.durationMin} phút
                     </p>
                   ) : (
-                    <p className="mt-0.5 text-xs text-slate-400">
+                    <p className="mt-0.5 text-xs text-[#0b2447]/60">
                       Chọn thêm ít nhất 1 quán ở Bước 2 để vẽ đường đi giữa các điểm.
                     </p>
                   )}
@@ -422,7 +447,7 @@ export default function RoutesPage() {
                     href={googleMapsUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-500"
+                    className="dh-btn-pill-primary px-4 py-2 text-xs"
                   >
                     Mở chỉ đường Google Maps ↗
                   </a>
@@ -433,22 +458,22 @@ export default function RoutesPage() {
 
               {/* Danh sách các chặng trong lộ trình */}
               <div className="space-y-2 pt-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-[#0b2447]/55">
                   Thứ tự các chặng
                 </h3>
                 {itineraryStops.length === 0 ? (
-                  <p className="text-xs text-slate-500">Chưa có điểm nào trong lộ trình.</p>
+                  <p className="text-xs text-[#0b2447]/50">Chưa có điểm nào trong lộ trình.</p>
                 ) : (
                   <div className="space-y-2">
                     {itineraryStops.map((stop, idx) => (
                       <div
                         key={stop.id}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/70 px-3.5 py-2.5"
+                        className="flex items-center justify-between gap-3 rounded-xl border border-[#0b2447]/10 bg-[#f2f6fb]/70 px-3.5 py-2.5"
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <span
-                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-extrabold text-white ${
-                              idx === 0 ? "bg-orange-600" : "bg-slate-700"
+                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white ${
+                              idx === 0 ? "bg-[#0078d1]" : "bg-[#1c3775]"
                             }`}
                           >
                             {idx + 1}
@@ -456,11 +481,11 @@ export default function RoutesPage() {
                           <div className="min-w-0">
                             <Link
                               href={`/places/${stop.id}`}
-                              className="block truncate text-sm font-semibold text-white hover:text-orange-400"
+                              className="block truncate text-sm font-semibold text-[#1c3775] hover:text-[#0078d1]"
                             >
                               {stop.title}
                             </Link>
-                            <p className="truncate text-xs text-slate-400">
+                            <p className="truncate text-xs text-[#0b2447]/60">
                               {stop.address_detail}
                               {stop.distance_km ? ` · Cách điểm gốc ${stop.distance_km} km` : " · Điểm xuất phát"}
                             </p>
@@ -471,7 +496,7 @@ export default function RoutesPage() {
                           <button
                             type="button"
                             onClick={() => toggleStop(stop)}
-                            className="shrink-0 text-xs font-medium text-slate-400 hover:text-red-400"
+                            className="shrink-0 text-xs font-medium text-[#0b2447]/55 hover:text-red-600"
                           >
                             Xóa
                           </button>

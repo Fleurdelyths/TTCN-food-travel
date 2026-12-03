@@ -1,118 +1,122 @@
 @import "tailwindcss";
 
 :root {
-  --background: #fffdfa;
-  --foreground: #17211e;
+  --background: #ffffff;
+  --foreground: #17130e;
+  --brand-navy: #1c3775;
+  --brand-blue: #0078d1;
+  --brand-sky: #89d3ec;
+  --brand-ice: #f2f6fb;
+  --brand-cyan: #7ec8f0;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-lexend), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, monospace;
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
 
-html { scroll-behavior: smooth; }
+html {
+  scroll-behavior: smooth;
+  font-size: 15px;
+}
 
 body {
   background: var(--background);
   color: var(--foreground);
+  font-family: var(--font-lexend), ui-sans-serif, system-ui, sans-serif;
 }
 
-.home-page { background: #fffdfa; }
-
-.home-hero {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  background-image: url("https://images.unsplash.com/photo-1414235077428-338989a2e8c0?auto=format&fit=crop&w=2200&q=90");
-  background-size: cover;
-  background-position: center 52%;
-}
-
-.home-hero-shade {
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(90deg, rgba(12, 25, 21, .88) 0%, rgba(12, 25, 21, .72) 48%, rgba(12, 25, 21, .24) 100%),
-    linear-gradient(0deg, rgba(12, 25, 21, .22), rgba(12, 25, 21, .08));
-}
-
-.home-eyebrow {
-  color: #ea580c;
-  font-size: 11px;
-  font-weight: 900;
-  letter-spacing: .2em;
-}
-
-.home-section-title {
-  margin-top: 8px;
-  color: #17211e;
-  font-size: clamp(1.65rem, 3vw, 2.25rem);
-  font-weight: 900;
-  letter-spacing: -.04em;
-  line-height: 1.12;
-}
-
-.home-text-link {
+/* Reference-inspired section & button helpers */
+.dh-eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  color: #ea580c;
-  font-size: 14px;
-  font-weight: 800;
-  transition: gap .2s ease;
+  gap: 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #0078d1;
 }
-.home-text-link:hover { gap: 13px; }
 
-.home-quick-card {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 15px;
-  border: 1px solid #f1e7df;
-  border-radius: 20px;
-  background: white;
-  padding: 20px;
-  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+.dh-eyebrow::before {
+  content: "";
+  display: inline-block;
+  width: 24px;
+  height: 1.5px;
+  background: currentColor;
 }
-.home-quick-card:hover {
-  transform: translateY(-3px);
-  border-color: #fdc69d;
-  box-shadow: 0 14px 32px rgba(124, 65, 28, .08);
+
+.dh-eyebrow-light {
+  color: #7ec8f0;
 }
-.home-quick-card strong {
-  display: block;
-  color: #17211e;
-  font-size: 15px;
-  font-weight: 850;
+
+.dh-section-title {
+  margin-top: 8px;
+  color: #1c3775;
+  font-size: clamp(1.65rem, 3vw, 2.2rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
 }
-.home-quick-card small {
-  display: block;
-  margin-top: 4px;
-  color: #78817d;
-  font-size: 12px;
-  line-height: 1.5;
-}
-.home-quick-icon {
-  display: flex;
-  width: 48px;
-  height: 48px;
-  flex: 0 0 48px;
+
+.dh-btn-pill-primary {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 15px;
-  background: #fff1e7;
-  color: #ea580c;
-  font-size: 26px;
-  font-weight: 700;
+  gap: 8px;
+  border-radius: 9999px;
+  background-color: #0078d1;
+  color: #ffffff;
+  font-weight: 500;
+  transition: background-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
 }
 
-@media (max-width: 640px) {
-  .home-hero { background-position: 58% center; }
-  .home-hero-shade {
-    background: linear-gradient(90deg, rgba(12, 25, 21, .88), rgba(12, 25, 21, .58));
+.dh-btn-pill-primary:hover {
+  background-color: #0063ad;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 20px rgba(0, 120, 209, 0.25);
+}
+
+.dh-btn-pill-white {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  color: #1c3775;
+  font-weight: 500;
+  box-shadow: 0 6px 20px rgba(28, 55, 117, 0.12);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+
+.dh-btn-pill-white:hover {
+  color: #0078d1;
+  transform: translateY(-1px);
+  box-shadow: 0 10px 24px rgba(0, 120, 209, 0.18);
+}
+
+@keyframes dh-marquee {
+  0% {
+    transform: translateX(0);
   }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.dh-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: dh-marquee 32s linear infinite;
+}
+
+.dh-marquee-track:hover {
+  animation-play-state: paused;
 }

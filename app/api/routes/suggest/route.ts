@@ -35,9 +35,7 @@ function classifyMealGroup(
   }
 
   if (
-    /ăn vặt|ốc|bánh mì|xiên|gà rán|snack|tokbokki|nem chua|trà chanh/.test(
-      text,
-    )
+    /ăn vặt|ốc|bánh mì|xiên|gà rán|snack|tokbokki|nem chua|trà chanh/.test(text)
   ) {
     return "SNACK";
   }
@@ -76,7 +74,11 @@ function formatPlace(row: RawPlaceRow) {
     category_name: row.category_name,
     province_name: row.province_name,
     primary_image: row.primary_image,
-    meal_group: classifyMealGroup(row.category_id, row.category_name, row.title),
+    meal_group: classifyMealGroup(
+      row.category_id,
+      row.category_name,
+      row.title,
+    ),
     ...(dist !== undefined ? { distance_km: dist } : {}),
   };
 }
@@ -136,7 +138,7 @@ export async function GET(request: Request) {
         { status: 400 },
       );
     }
-
+    // tinh khoang cach
     const [nearbyRows] = await pool.execute<RowDataPacket[]>(
       `SELECT
         p.id,

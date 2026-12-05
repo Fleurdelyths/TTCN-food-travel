@@ -16,10 +16,23 @@ export interface MapStop {
 
 interface RouteMapProps {
   stops: MapStop[];
+  userLocation?: { latitude: number; longitude: number } | null;
+  nearbyPlaces?: MapStop[];
   onRouteInfo?: (info: { distanceKm: number; durationMin: number } | null) => void;
 }
 
-export default function RouteMap({ stops, onRouteInfo }: RouteMapProps) {
+const MEAL_ICON_STYLE: Record<string, { bg: string; emoji: string }> = {
+  MAIN: { bg: "#0078d1", emoji: "🍽️" },
+  DESSERT: { bg: "#d97706", emoji: "☕" },
+  SNACK: { bg: "#059669", emoji: "🍢" },
+};
+
+export default function RouteMap({
+  stops,
+  userLocation = null,
+  nearbyPlaces = [],
+  onRouteInfo,
+}: RouteMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<LType.Map | null>(null);
   const layerGroupRef = useRef<LType.LayerGroup | null>(null);
@@ -98,12 +111,72 @@ export default function RouteMap({ stops, onRouteInfo }: RouteMapProps) {
 
       group.clearLayers();
 
-      if (stops.length === 0) {
-        onRouteInfoRef.current?.(null);
-        return;
+      const bounds = L.latLngBounds([]);
+      const stopIds = new Set(stops.map((s) => s.id));
+
+      // Hiển thị các quán gợi ý xung quanh với icon nổi bật theo danh mục
+      nearbyPlaces.forEach((place) => {
+        if (stopIds.has(place.id)) return;
+        const style = MEAL_ICON_STYLE[place.meal_group || "MAIN"] || MEAL_ICON_STYLE.MAIN;
+        const nearbyIcon = L.divIcon({
+          className: "custom-nearby-marker",
+          html: `<div style="width:28px;height:28px;border-radius:9999px;background:${style.bg};color:#fff;font-size:13px;display:flex;align-items:center;justify-content:center;border:2.5px solid #fff;box-shadow:0 0 0 3px rgba(0,120,209,0.22),0 3px 8px rgba(0,0,0,0.3);">${style.emoji}</div>`,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14],
+        });
+
+        const popupEl = document.createElement("div");
+        popupEl.style.minWidth = "160px";
+        popupEl.style.fontFamily = "sans-serif";
+        const titleEl = document.createElement("strong");
+        titleEl.style.color = "#0f172a";
+        titleEl.style.fontSize = "13px";
+        titleEl.textContent = place.title;
+        const metaEl = document.createElement("div");
+        metaEl.style.color = "#0078d1";
+        metaEl.style.fontSize = "11px";
+        metaEl.style.fontWeight = "600";
+        metaEl.style.marginTop = "2px";
+        metaEl.textContent = place.distance_km !== undefined ? `Cách ${place.distance_km} km` : "";
+        const addrEl = document.createElement("div");
+        addrEl.style.color = "#475569";
+        addrEl.style.fontSize = "12px";
+        addrEl.style.marginTop = "3px";
+        addrEl.textContent = place.address_detail || "";
+        popupEl.appendChild(titleEl);
+        if (metaEl.textContent) popupEl.appendChild(metaEl);
+        popupEl.appendChild(addrEl);
+
+        L.marker([place.latitude, place.longitude], { icon: nearbyIcon })
+          .bindPopup(popupEl)
+          .addTo(group);
+        bounds.extend([place.latitude, place.longitude]);
+      });
+
+      // Hiển thị vị trí hiện tại của người dùng nếu có
+      if (userLocation) {
+        const userIcon = L.divIcon({
+          className: "custom-user-marker",
+          html: `<div style="position:relative;width:22px;height:22px;display:flex;align-items:center;justify-content:center;"><span style="position:absolute;width:22px;height:22px;border-radius:9999px;background:rgba(37,99,235,0.28);"></span><span style="width:12px;height:12px;border-radius:9999px;background:#2563eb;border:2.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></span></div>`,
+          iconSize: [22, 22],
+          iconAnchor: [11, 11],
+        });
+        L.marker([userLocation.latitude, userLocation.longitude], {
+          icon: userIcon,
+          zIndexOffset: 1000,
+        })
+          .bindPopup("<strong>Vị trí hiện tại của bạn</strong>")
+          .addTo(group);
+        bounds.extend([userLocation.latitude, userLocation.longitude]);
       }
 
-      const bounds = L.latLngBounds([]);
+      if (stops.length === 0) {
+        onRouteInfoRef.current?.(null);
+        if (bounds.isValid()) {
+          map.fitBounds(bounds, { padding: [45, 45], maxZoom: 15 });
+        }
+        return;
+      }
 
       stops.forEach((stop, index) => {
         const icon = L.divIcon({
@@ -141,7 +214,11 @@ export default function RouteMap({ stops, onRouteInfo }: RouteMapProps) {
       });
 
       if (stops.length === 1) {
-        map.setView([stops[0].latitude, stops[0].longitude], 15);
+        if (nearbyPlaces.length > 0 && bounds.isValid()) {
+          map.fitBounds(bounds, { padding: [45, 45], maxZoom: 15 });
+        } else {
+          map.setView([stops[0].latitude, stops[0].longitude], 15);
+        }
         onRouteInfoRef.current?.(null);
         return;
       }
@@ -198,7 +275,7 @@ export default function RouteMap({ stops, onRouteInfo }: RouteMapProps) {
       active = false;
       clearTimeout(timer);
     };
-  }, [stops]);
+  }, [stops, userLocation, nearbyPlaces]);
 
   return (
     <div className="relative h-[420px] w-full overflow-hidden rounded-2xl border border-slate-800 bg-slate-900">

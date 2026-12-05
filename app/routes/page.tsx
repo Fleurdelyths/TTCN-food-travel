@@ -76,6 +76,12 @@ export default function RoutesPage() {
   const autoPopulateRef = useRef(false);
 
   const [selectedStartId, setSelectedStartId] = useState<number | null>(null);
+  const [userLocation, setUserLocation] = useState<{
+    latitude: number;
+    longitude: number;
+  } | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState("");
   const [suggestData, setSuggestData] = useState<SuggestResponse | null>(null);
   const [loadingSuggest, setLoadingSuggest] = useState(false);
   const [suggestError, setSuggestError] = useState("");
@@ -125,10 +131,14 @@ export default function RoutesPage() {
   }, []);
 
   useEffect(() => {
-    if (!selectedStartId) return;
+    if (!selectedStartId && !userLocation) return;
     let active = true;
 
-    fetch(`/api/routes/suggest?placeId=${selectedStartId}&radiusKm=${radiusKm}`)
+    const queryUrl = userLocation
+      ? `/api/routes/suggest?lat=${userLocation.latitude}&lng=${userLocation.longitude}&radiusKm=${radiusKm}`
+      : `/api/routes/suggest?placeId=${selectedStartId}&radiusKm=${radiusKm}`;
+
+    fetch(queryUrl)
       .then(async (res) => ({ ok: res.ok, result: await res.json() }))
       .then(({ ok, result }) => {
         if (!active) return;
@@ -165,7 +175,7 @@ export default function RoutesPage() {
     return () => {
       active = false;
     };
-  }, [selectedStartId, radiusKm]);
+  }, [selectedStartId, userLocation, radiusKm]);
 
   const filteredPlaces = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -194,14 +204,78 @@ export default function RoutesPage() {
     [itineraryStops],
   );
 
+  const nearbyMapPlaces: MapStop[] = useMemo(() => {
+    if (!suggestData) return [];
+    const all = [
+      ...(suggestData.suggestions.MAIN || []),
+      ...(suggestData.suggestions.DESSERT || []),
+      ...(suggestData.suggestions.SNACK || []),
+    ];
+    return all
+      .filter((s) => s.latitude !== null && s.longitude !== null)
+      .map((s) => ({
+        id: s.id,
+        title: s.title,
+        address_detail: s.address_detail,
+        latitude: Number(s.latitude),
+        longitude: Number(s.longitude),
+        meal_group: s.meal_group,
+        distance_km: s.distance_km,
+      }));
+  }, [suggestData]);
+
   const googleMapsUrl = useMemo(() => buildGoogleMapsUrl(mapStops), [mapStops]);
 
   function handleSelectStart(place: RoutePlace) {
+    setUserLocation(null);
+    setLocationError("");
     setLoadingSuggest(true);
     setSuggestError("");
     setSelectedStartId(place.id);
     setItineraryStops([place]);
     setRouteInfo(null);
+  }
+
+  function handleUseCurrentLocation() {
+    if (!navigator.geolocation) {
+      setLocationError("Trình duyệt của bạn không hỗ trợ định vị GPS.");
+      return;
+    }
+
+    setLocating(true);
+    setLocationError("");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude } = pos.coords;
+        setLocating(false);
+        setSelectedStartId(null);
+        setLoadingSuggest(true);
+        setSuggestError("");
+        setUserLocation({ latitude, longitude });
+        setItineraryStops([
+          {
+            id: 0,
+            title: "Vị trí hiện tại của bạn",
+            address_detail: `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`,
+            latitude,
+            longitude,
+            avg_rating: null,
+            category_name: "Vị trí của tôi",
+            province_name: null,
+          },
+        ]);
+        setRouteInfo(null);
+      },
+      (err) => {
+        setLocating(false);
+        if (err.code === err.PERMISSION_DENIED) {
+          setLocationError("Bạn đã từ chối quyền truy cập vị trí. Hãy cấp quyền vị trí trên trình duyệt.");
+        } else {
+          setLocationError("Không thể lấy vị trí hiện tại. Vui lòng thử lại.");
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+    );
   }
 
   function toggleStop(place: RoutePlace) {
@@ -241,26 +315,47 @@ export default function RoutesPage() {
             )}
           </div>
 
-          <div className="flex items-center gap-3 shrink-0 rounded-full bg-white px-4 py-2 shadow-xs">
-            <label htmlFor="radius" className="text-xs font-medium text-[#1c3775]">
-              Bán kính tìm:
-            </label>
-            <select
-              id="radius"
-              value={radiusKm}
-              onChange={(e) => {
-                if (selectedStartId) setLoadingSuggest(true);
-                setRadiusKm(Number(e.target.value));
-              }}
-              className="rounded-full bg-[#f2f6fb] px-3 py-1 text-xs font-semibold text-[#0078d1] outline-none"
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={handleUseCurrentLocation}
+              disabled={locating}
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold shadow-xs transition ${
+                userLocation
+                  ? "bg-[#1c3775] text-white"
+                  : "bg-white text-[#0078d1] hover:bg-[#f2f6fb]"
+              } disabled:opacity-60`}
             >
-              <option value={2}>2 km</option>
-              <option value={5}>5 km</option>
-              <option value={10}>10 km</option>
-              <option value={20}>20 km</option>
-            </select>
+              <span>📍</span>
+              <span>{locating ? "Đang định vị..." : userLocation ? "Đang dùng vị trí của bạn" : "Vị trí của tôi"}</span>
+            </button>
+
+            <div className="flex items-center gap-3 rounded-full bg-white px-4 py-2 shadow-xs">
+              <label htmlFor="radius" className="text-xs font-medium text-[#1c3775]">
+                Bán kính tìm:
+              </label>
+              <select
+                id="radius"
+                value={radiusKm}
+                onChange={(e) => {
+                  if (selectedStartId || userLocation) setLoadingSuggest(true);
+                  setRadiusKm(Number(e.target.value));
+                }}
+                className="rounded-full bg-[#f2f6fb] px-3 py-1 text-xs font-semibold text-[#0078d1] outline-none"
+              >
+                <option value={2}>2 km</option>
+                <option value={5}>5 km</option>
+                <option value={10}>10 km</option>
+                <option value={20}>20 km</option>
+              </select>
+            </div>
           </div>
         </div>
+        {locationError && (
+          <div className="mx-auto mt-3 max-w-[1150px] rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-xs font-medium text-red-700">
+            {locationError}
+          </div>
+        )}
       </div>
 
       <div className="mx-auto max-w-[1150px] px-4 pt-8 sm:px-6">
@@ -339,7 +434,9 @@ export default function RoutesPage() {
                     <span
                       className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${GROUP_LABELS[anchorGroup].badge}`}
                     >
-                      Quán gốc: {GROUP_LABELS[anchorGroup].label}
+                      {userLocation
+                        ? "Đang tìm quanh vị trí của bạn"
+                        : `Quán gốc: ${GROUP_LABELS[anchorGroup].label}`}
                     </span>
                   )}
                 </div>
@@ -454,7 +551,12 @@ export default function RoutesPage() {
                 )}
               </div>
 
-              <RouteMap stops={mapStops} onRouteInfo={setRouteInfo} />
+              <RouteMap
+                stops={mapStops}
+                userLocation={userLocation}
+                nearbyPlaces={nearbyMapPlaces}
+                onRouteInfo={setRouteInfo}
+              />
 
               {/* Danh sách các chặng trong lộ trình */}
               <div className="space-y-2 pt-2">
@@ -479,12 +581,18 @@ export default function RoutesPage() {
                             {idx + 1}
                           </span>
                           <div className="min-w-0">
-                            <Link
-                              href={`/places/${stop.id}`}
-                              className="block truncate text-sm font-semibold text-[#1c3775] hover:text-[#0078d1]"
-                            >
-                              {stop.title}
-                            </Link>
+                            {stop.id === 0 ? (
+                              <span className="block truncate text-sm font-semibold text-[#1c3775]">
+                                {stop.title}
+                              </span>
+                            ) : (
+                              <Link
+                                href={`/places/${stop.id}`}
+                                className="block truncate text-sm font-semibold text-[#1c3775] hover:text-[#0078d1]"
+                              >
+                                {stop.title}
+                              </Link>
+                            )}
                             <p className="truncate text-xs text-[#0b2447]/60">
                               {stop.address_detail}
                               {stop.distance_km ? ` · Cách điểm gốc ${stop.distance_km} km` : " · Điểm xuất phát"}

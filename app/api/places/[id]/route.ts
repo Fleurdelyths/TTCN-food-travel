@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2";
 import { pool } from "@/lib/db";
+import { getCurrentUser } from "@/lib/auth";
 
 export async function GET(
   request: Request,
@@ -39,11 +40,34 @@ export async function GET(
       [placeId],
     );
 
+    let likeCount = 0;
+    let liked = false;
+    try {
+      const [countRows] = await pool.query<RowDataPacket[]>(
+        `SELECT COUNT(*) AS like_count FROM place_likes WHERE place_id = ?`,
+        [placeId],
+      );
+      likeCount = Number(countRows[0]?.like_count ?? 0);
+
+      const user = await getCurrentUser();
+      if (user) {
+        const [likedRows] = await pool.query<RowDataPacket[]>(
+          `SELECT id FROM place_likes WHERE place_id = ? AND user_id = ? LIMIT 1`,
+          [placeId, user.id],
+        );
+        liked = likedRows.length > 0;
+      }
+    } catch {
+      // Table may not exist yet before first like
+    }
+
     return NextResponse.json({
       success: true,
       data: {
         ...places[0],
         images,
+        like_count: likeCount,
+        liked,
       },
     });
   } catch (error: unknown) {

@@ -28,14 +28,21 @@ type FoodPreset = {
 
 const FOOD_PRESETS: FoodPreset[] = [
   { id: "all", label: "Gợi ý tất cả", icon: "✨", keywords: [] },
-  { id: "banh-mi", label: "Bánh mì & Bánh ngọt", icon: "🥖", keywords: ["bánh mì", "bánh", "tiệm bánh"] },
-  { id: "pho-bun", label: "Phở, Bún & Cơm", icon: "🍜", keywords: ["phở", "bún", "mì", "cơm"] },
-  { id: "lau-nuong", label: "Lẩu & Nướng", icon: "🍲", keywords: ["lẩu", "nướng"] },
-  { id: "hai-san", label: "Hải sản", icon: "🦐", keywords: ["hải sản", "ốc", "cá"] },
-  { id: "ca-phe", label: "Cà phê & Chill", icon: "☕", keywords: ["cà phê", "coffee", "chill"] },
+  { id: "pho", label: "Phở", icon: "🍜", keywords: ["phở"] },
+  { id: "bun", label: "Bún", icon: "🥣", keywords: ["bún"] },
+  { id: "com", label: "Cơm", icon: "🍚", keywords: ["cơm"] },
+  { id: "banh-mi", label: "Bánh mì", icon: "🥖", keywords: ["bánh mì"] },
+  { id: "banh-ngot", label: "Bánh ngọt", icon: "🍰", keywords: ["bánh ngọt", "tiệm bánh"] },
+  { id: "lau", label: "Lẩu", icon: "🍲", keywords: ["lẩu"] },
+  { id: "nuong", label: "Nướng", icon: "🔥", keywords: ["nướng"] },
+  { id: "hai-san", label: "Hải sản", icon: "🦐", keywords: ["hải sản"] },
+  { id: "ca-phe", label: "Cà phê", icon: "☕", keywords: ["cà phê", "coffee"] },
   { id: "tra-sua", label: "Trà sữa", icon: "🧋", keywords: ["trà sữa"] },
-  { id: "che-kem", label: "Chè, Kem & Sinh tố", icon: "🍨", keywords: ["chè", "kem", "sinh tố", "tàu hũ"] },
-  { id: "han-nhat", label: "Món Hàn & Nhật", icon: "🍱", keywords: ["hàn", "nhật", "tokbokki"] },
+  { id: "che", label: "Chè", icon: "🍧", keywords: ["chè"] },
+  { id: "kem", label: "Kem", icon: "🍨", keywords: ["kem"] },
+  { id: "sinh-to", label: "Sinh tố", icon: "🥤", keywords: ["sinh tố"] },
+  { id: "mon-han", label: "Món Hàn", icon: "🥘", keywords: ["hàn", "tokbokki"] },
+  { id: "mon-nhat", label: "Món Nhật", icon: "🍱", keywords: ["nhật", "sushi", "ramen"] },
 ];
 
 const MARQUEE_ITEMS = [
@@ -252,12 +259,8 @@ export default function HomePage() {
       keywords.length === 0
         ? placesWithDistance
         : placesWithDistance.filter((place) => {
-            const haystack = normalizeVietnamese(
-              [place.title, place.category_name, place.address_detail, place.address]
-                .filter(Boolean)
-                .join(" ")
-            );
-            return keywords.some((kw) => haystack.includes(kw));
+            const titleText = normalizeVietnamese(place.title || "");
+            return keywords.some((kw) => titleText.includes(kw));
           });
 
     const sorted = [...filtered].sort((a, b) => {

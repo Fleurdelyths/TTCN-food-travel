@@ -13,6 +13,8 @@ type Context = {
 export async function GET(request: Request, context: Context) {
   try {
     const { id } = await context.params;
+    const { searchParams } = new URL(request.url);
+    const skipView = searchParams.get("skip_view") === "1";
     const user = await getCurrentUser();
 
     const [rows] = await pool.execute<RowDataPacket[]>(
@@ -20,7 +22,7 @@ export async function GET(request: Request, context: Context) {
         b.id,
         b.user_id,
         b.place_id,
-        b.category_id,
+        COALESCE(b.category_id, p.category_id) AS category_id,
         b.title,
         b.slug,
         b.excerpt,
@@ -36,11 +38,24 @@ export async function GET(request: Request, context: Context) {
         u.avatar AS author_avatar,
         p.name AS place_name,
         p.address AS place_address,
-        c.name AS category_name
+        p.rating_average AS place_rating,
+        (
+          SELECT pi.image_url
+          FROM place_images pi
+          WHERE pi.place_id = p.id
+          ORDER BY pi.is_primary DESC, pi.id ASC
+          LIMIT 1
+        ) AS place_image,
+        c.name AS category_name,
+        (
+          SELECT COUNT(*)
+          FROM blog_comments bc
+          WHERE bc.blog_id = b.id AND bc.status = 'visible'
+        ) AS comment_count
       FROM blogs b
       JOIN users u ON u.id = b.user_id
       JOIN places p ON p.id = b.place_id
-      LEFT JOIN categories c ON c.id = b.category_id
+      LEFT JOIN categories c ON c.id = COALESCE(b.category_id, p.category_id)
       WHERE b.id = ? OR b.slug = ?
       LIMIT 1`,
       [id, id]
@@ -75,41 +90,16 @@ export async function GET(request: Request, context: Context) {
       );
     }
 
-    // ==================== KIỂM TRA LƯỢT XEM ====================
-    // Tang luot xem sau moi 30p =========================================>>>>>
-    // const cookieName = `blog_view_${blog.id}`;
-
-    // const cookieHeader = request.headers.get("cookie") || "";
-
-    // const hasViewed = cookieHeader
-    //   .split(";")
-    //   .some((cookie) => cookie.trim() === `${cookieName}=1`);
-
-    // let shouldCountView = false;
-
-    // // Chỉ tăng lượt xem nếu bài viết đã xuất bản
-    // // và trình duyệt chưa xem bài viết trong 30 phút gần nhất
-    // if (blog.status === "published" && !hasViewed) {
-    //   await pool.execute(
-    //     "UPDATE blogs SET view_count = view_count + 1 WHERE id = ?",
-    //     [blog.id]
-    //   );
-
-    //   shouldCountView = true;
-    // }
-
-
     // ==================== TĂNG LƯỢT XEM ====================
+    const shouldIncrementView = blog.status === "published" && !skipView;
+    if (shouldIncrementView) {
+      await pool.execute(
+        "UPDATE blogs SET view_count = view_count + 1 WHERE id = ?",
+        [blog.id]
+      );
+    }
 
-// Mỗi lần gọi API chi tiết bài viết đã xuất bản sẽ tăng 1 lượt xem
-if (blog.status === "published") {
-  await pool.execute(
-    "UPDATE blogs SET view_count = view_count + 1 WHERE id = ?",
-    [blog.id]
-  );
-}
     // ==================== LẤY HÌNH ẢNH ====================
-
     const [images] = await pool.execute<RowDataPacket[]>(
       `SELECT id, image_url
        FROM blog_images
@@ -119,7 +109,6 @@ if (blog.status === "published") {
     );
 
     // ==================== KIỂM TRA ĐÃ THÍCH CHƯA ====================
-
     let liked = false;
 
     if (user) {
@@ -135,46 +124,49 @@ if (blog.status === "published") {
     }
 
     // ==================== LẤY BÀI VIẾT LIÊN QUAN ====================
-
+    const effectiveCategoryId = blog.category_id ? Number(blog.category_id) : 0;
     const [related] = await pool.execute<RowDataPacket[]>(
-      `SELECT id, title, slug, thumbnail
-       FROM blogs
-       WHERE status = 'published'
-         AND place_id = ?
-         AND id <> ?
-       ORDER BY published_at DESC
+      `SELECT
+        b.id,
+        b.title,
+        b.slug,
+        b.thumbnail,
+        b.like_count,
+        b.view_count,
+        b.created_at,
+        b.published_at,
+        u.name AS author_name,
+        p.name AS place_name
+       FROM blogs b
+       JOIN users u ON u.id = b.user_id
+       JOIN places p ON p.id = b.place_id
+       WHERE b.status = 'published'
+         AND b.id <> ?
+         AND (
+           b.place_id = ?
+           OR (? > 0 AND COALESCE(b.category_id, p.category_id) = ?)
+         )
+       ORDER BY
+         (b.place_id = ?) DESC,
+         COALESCE(b.published_at, b.created_at) DESC
        LIMIT 3`,
-      [blog.place_id, blog.id]
+      [blog.id, blog.place_id, effectiveCategoryId, effectiveCategoryId, blog.place_id]
     );
 
     // ==================== TRẢ VỀ KẾT QUẢ ====================
-
-    const response = NextResponse.json({
+    return NextResponse.json({
       success: true,
       data: {
         ...blog,
         view_count:
-  Number(blog.view_count || 0) +
-  (blog.status === "published" ? 1 : 0),
+          Number(blog.view_count || 0) + (shouldIncrementView ? 1 : 0),
+        comment_count: Number(blog.comment_count || 0),
         images,
         liked,
         related,
         is_owner: isOwner,
       },
     });
-
-    // Đánh dấu trình duyệt đã xem bài viết trong 30 phút
-    // if (shouldCountView) {
-    //   response.cookies.set(cookieName, "1", {
-    //     httpOnly: true,
-    //     secure: process.env.NODE_ENV === "production",
-    //     sameSite: "lax",
-    //     path: "/api/blogs",
-    //     maxAge: 30 * 60,
-    //   });
-    // }
-
-    return response;
   } catch (error) {
     console.error("GET blog detail:", error);
 

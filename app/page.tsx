@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
+import HeroSkyline from "@/components/HeroSkyline";
 
 type Place = {
   id: number;
@@ -389,9 +390,9 @@ export default function HomePage() {
 
   return (
     <div className="w-full bg-white text-[#17130e]">
-      {/* 1. HERO SECTION (SKY BLUE #89d3ec) */}
-      <section className="relative overflow-hidden bg-[#89d3ec]">
-        <div className="mx-auto max-w-[1150px] px-4 pt-14 pb-12 sm:px-6 lg:pt-20 lg:pb-14">
+      {/* 1. HERO SECTION (SKY BLUE #89d3ec) GIỐNG PHONG CÁCH DISCOVER HCMC */}
+      <section className="relative overflow-hidden bg-gradient-to-b from-[#9ae0f6] via-[#89d3ec] to-[#89d3ec]">
+        <div className="relative z-10 mx-auto max-w-[1150px] px-4 pt-12 pb-6 sm:px-6 lg:pt-16 lg:pb-8">
           <div className="max-w-3xl">
             <div className="mb-5 flex flex-wrap items-center gap-3">
               <span className="inline-flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[0.16em] text-[#1c3775]">
@@ -420,20 +421,20 @@ export default function HomePage() {
               )}
             </div>
 
-            <h1 className="text-3xl font-medium leading-[1.2] tracking-tight text-[#1c3775] sm:text-5xl">
+            <h1 className="text-3xl font-medium leading-[1.18] tracking-tight text-[#1c3775] sm:text-5xl">
               Mỗi món ngon,{" "}
               <span className="font-semibold text-[#0078d1]">một hành trình</span>{" "}
               đáng nhớ.
             </h1>
 
-            <p className="mt-5 max-w-xl text-base font-light leading-7 text-[#1c3775]/85">
+            <p className="mt-4 max-w-xl text-base font-light leading-7 text-[#1c3775]/85">
               Tìm những địa điểm đáng thử, khám phá hương vị quanh bạn và kết nối
               thành chuyến đi ẩm thực tiếp theo.
             </p>
 
             <form
               onSubmit={handleSearch}
-              className="mt-7 flex max-w-2xl flex-col gap-2 rounded-full bg-white p-1.5 shadow-lg shadow-[#1c3775]/10 sm:flex-row"
+              className="mt-6 flex max-w-2xl flex-col gap-2 rounded-full bg-white p-1.5 shadow-lg shadow-[#1c3775]/10 sm:flex-row"
             >
               <label className="flex min-w-0 flex-1 items-center gap-3 px-4">
                 <span className="text-lg text-[#0078d1]" aria-hidden="true">
@@ -455,7 +456,7 @@ export default function HomePage() {
               </button>
             </form>
 
-            <div className="mt-6 flex flex-wrap items-center gap-3">
+            <div className="mt-5 flex flex-wrap items-center gap-3">
               <Link
                 href="/places"
                 className="dh-btn-pill-primary px-6 py-2.5 text-sm"
@@ -470,30 +471,37 @@ export default function HomePage() {
               </Link>
             </div>
           </div>
+        </div>
 
-          {/* Dải thống kê 3 cột gắn liền dưới Hero */}
-          <div className="mt-12 grid grid-cols-1 gap-4 border-t border-[#1c3775]/15 pt-7 sm:grid-cols-3">
-            <div className="text-center sm:text-left">
-              <p className="text-2xl font-semibold text-[#1c3775] sm:text-3xl">
+        {/* Hình minh họa skyline các công trình nổi bật trải dài ngang chân Hero */}
+        <div className="-mt-4 sm:-mt-8 lg:-mt-14">
+          <HeroSkyline />
+        </div>
+
+        {/* Dải thống kê 3 cột căn giữa nằm ngay dưới đường chân trời */}
+        <div className="bg-[#93d2e8] py-7 border-t border-[#1c3775]/10">
+          <div className="mx-auto max-w-[1150px] px-4 sm:px-6 grid grid-cols-1 gap-6 sm:grid-cols-3">
+            <div className="text-center">
+              <p className="text-2xl font-bold text-[#1c3775] sm:text-3xl">
                 {places.length > 0 ? `${places.length}+` : "10+"}
               </p>
-              <p className="mt-1 text-xs text-[#1c3775]/75">
+              <p className="mt-1 text-xs font-medium text-[#1c3775]/80">
                 Địa điểm ẩm thực được tuyển chọn
               </p>
             </div>
-            <div className="text-center sm:text-left">
-              <p className="text-2xl font-semibold text-[#1c3775] sm:text-3xl">
+            <div className="text-center">
+              <p className="text-2xl font-bold text-[#1c3775] sm:text-3xl">
                 {categories.length > 0 ? categories.length : "10"}
               </p>
-              <p className="mt-1 text-xs text-[#1c3775]/75">
+              <p className="mt-1 text-xs font-medium text-[#1c3775]/80">
                 Nhóm món ăn &amp; không gian trải nghiệm
               </p>
             </div>
-            <div className="text-center sm:text-left">
-              <p className="text-2xl font-semibold text-[#1c3775] sm:text-3xl">
+            <div className="text-center">
+              <p className="text-2xl font-bold text-[#1c3775] sm:text-3xl">
                 GPS
               </p>
-              <p className="mt-1 text-xs text-[#1c3775]/75">
+              <p className="mt-1 text-xs font-medium text-[#1c3775]/80">
                 Định vị tức thì &amp; gợi ý quán gần bạn
               </p>
             </div>

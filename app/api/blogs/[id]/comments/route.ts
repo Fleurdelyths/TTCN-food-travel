@@ -7,7 +7,7 @@ export async function GET(_request: Request, context: Context) {
   try {
     const { id } = await context.params;
     const [rows] = await pool.execute<RowDataPacket[]>(
-      `SELECT c.id,c.blog_id,c.user_id,c.parent_id,c.content,c.created_at,u.name AS user_name,u.avatar AS user_avatar
+      `SELECT c.id,c.blog_id,c.user_id,c.parent_id,c.content,c.created_at,c.updated_at,u.name AS user_name,u.avatar AS user_avatar
        FROM blog_comments c JOIN users u ON u.id=c.user_id JOIN blogs b ON b.id=c.blog_id
        WHERE c.blog_id=? AND c.status='visible' AND b.status='published' ORDER BY c.created_at ASC`, [id]);
     return NextResponse.json({ success:true,data:rows });

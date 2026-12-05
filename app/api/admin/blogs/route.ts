@@ -19,58 +19,102 @@ export async function GET(request: Request) {
       );
     }
 
-    // Lấy trạng thái bài viết từ URL
-    const status =
-      new URL(request.url).searchParams.get("status") || "all";
+    const { searchParams } = new URL(request.url);
+    const status = searchParams.get("status") || "all";
+    const search = (searchParams.get("search") || "").trim();
+    const page = Math.max(1, Number(searchParams.get("page") || 1) || 1);
+    const limit = Math.min(30, Math.max(1, Number(searchParams.get("limit") || 10) || 10));
+    const offset = (page - 1) * limit;
 
-    // Các trạng thái bài viết hợp lệ
-    const valid = [
-      "all",
-      "draft",
-      "pending",
-      "published",
-      "rejected",
-    ];
+    const valid = ["all", "draft", "pending", "published", "rejected"];
+    const activeStatus = valid.includes(status) ? status : "all";
 
-    // Truy vấn danh sách bài viết
-    const [rows] =
-      status === "all" || !valid.includes(status)
-        ? await pool.query<RowDataPacket[]>(
-            `SELECT
-              b.id,
-              b.title,
-              b.status,
-              b.created_at,
-              b.like_count,
-              b.view_count,
-              u.name AS author_name,
-              p.name AS place_name
-            FROM blogs b
-            JOIN users u ON u.id = b.user_id
-            JOIN places p ON p.id = b.place_id
-            ORDER BY b.created_at DESC`
-          )
-        : await pool.execute<RowDataPacket[]>(
-            `SELECT
-              b.id,
-              b.title,
-              b.status,
-              b.created_at,
-              b.like_count,
-              b.view_count,
-              u.name AS author_name,
-              p.name AS place_name
-            FROM blogs b
-            JOIN users u ON u.id = b.user_id
-            JOIN places p ON p.id = b.place_id
-            WHERE b.status = ?
-            ORDER BY b.created_at DESC`,
-            [status]
-          );
+    const where: string[] = [];
+    const params: (string | number)[] = [];
+
+    if (activeStatus !== "all") {
+      where.push("b.status = ?");
+      params.push(activeStatus);
+    }
+
+    if (search) {
+      const escaped = `%${search.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+      where.push("(b.title LIKE ? OR u.name LIKE ? OR p.name LIKE ?)");
+      params.push(escaped, escaped, escaped);
+    }
+
+    const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
+
+    const countSql = `
+      SELECT COUNT(*) AS total
+      FROM blogs b
+      JOIN users u ON u.id = b.user_id
+      JOIN places p ON p.id = b.place_id
+      ${whereSql}
+    `;
+
+    const dataSql = `
+      SELECT
+        b.id,
+        b.title,
+        b.slug,
+        b.status,
+        b.created_at,
+        b.updated_at,
+        b.published_at,
+        b.like_count,
+        b.view_count,
+        u.name AS author_name,
+        p.name AS place_name,
+        c.name AS category_name
+      FROM blogs b
+      JOIN users u ON u.id = b.user_id
+      JOIN places p ON p.id = b.place_id
+      LEFT JOIN categories c ON c.id = COALESCE(b.category_id, p.category_id)
+      ${whereSql}
+      ORDER BY
+        CASE WHEN b.status = 'pending' THEN 0 ELSE 1 END,
+        b.created_at DESC
+      LIMIT ? OFFSET ?
+    `;
+
+    const statusCountsSql = `
+      SELECT status, COUNT(*) AS cnt
+      FROM blogs
+      GROUP BY status
+    `;
+
+    const [[countRows], [rows], [statusRows]] = await Promise.all([
+      pool.execute<RowDataPacket[]>(countSql, params),
+      pool.query<RowDataPacket[]>(dataSql, [...params, limit, offset]),
+      pool.query<RowDataPacket[]>(statusCountsSql),
+    ]);
+
+    const total = Number(countRows[0]?.total || 0);
+    const counts: Record<string, number> = {
+      all: 0,
+      pending: 0,
+      published: 0,
+      rejected: 0,
+      draft: 0,
+    };
+    for (const row of statusRows) {
+      const st = String(row.status);
+      const cnt = Number(row.cnt || 0);
+      if (st in counts) counts[st] = cnt;
+      counts.all += cnt;
+    }
 
     return NextResponse.json({
       success: true,
       data: rows,
+      counts,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
     });
   } catch (error) {
     console.error("Admin blogs:", error);

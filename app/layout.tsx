@@ -1,6 +1,14 @@
 import type { Metadata } from "next";
+import { Lexend_Deca } from "next/font/google";
 import "./globals.css";
 import Navbar from "@/components/Navbar";
+
+const lexendDeca = Lexend_Deca({
+  subsets: ["latin", "vietnamese"],
+  weight: ["300", "400", "500", "600", "700"],
+  variable: "--font-lexend",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "Food & Travel Recommendation",
@@ -13,8 +21,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="vi">
-      <body className="bg-slate-950 min-h-screen flex flex-col text-slate-100 antialiased">
+    <html lang="vi" className={lexendDeca.variable}>
+      <body className="bg-white min-h-screen flex flex-col text-[#17130e] antialiased">
         <Navbar />
         <main className="flex-1 w-full">{children}</main>
       </body>

@@ -161,41 +161,42 @@ export default function BlogsClient({
   }
 
   return (
-    <div className="min-h-screen w-full pb-16 bg-linear-to-b from-[#090d16] via-[#4c1d95] to-[#831843] text-slate-100">
-      {/* BANNER ĐỒNG BỘ VỚI HEADER BANNER DỰ ÁN */}
-      <div className="bg-gradient-to-r from-slate-900 via-purple-900 to-slate-900 text-white py-12 px-6 shadow-md">
-        <div className="max-w-7xl mx-auto flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
-          <div className="space-y-2">
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-orange-400">
+    <div className="min-h-screen w-full pb-16 bg-[#f2f6fb] text-[#17130e]">
+      {/* BANNER SKY BLUE ĐỒNG BỘ */}
+      <div className="bg-[#89d3ec] text-[#1c3775] py-12 px-4 sm:px-6">
+        <div className="max-w-[1150px] mx-auto flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
+          <div className="space-y-2.5">
+            <p className="inline-flex items-center gap-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-[#1c3775]">
+              <span className="inline-block h-[1.5px] w-6 bg-[#1c3775]" />
               Food &amp; Travel Stories
             </p>
-            <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight">
+            <h1 className="text-3xl md:text-4xl font-semibold tracking-tight text-[#1c3775]">
               Khám Phá Blog Ẩm Thực &amp; Du Lịch 🍜✍️
             </h1>
-            <p className="text-slate-200 text-sm md:text-base max-w-2xl">
+            <p className="text-[#1c3775]/80 text-sm md:text-base font-light max-w-2xl">
               Đọc review chân thực từ cộng đồng, khám phá những quán ăn ngon và hành trình đáng nhớ.
             </p>
           </div>
 
           <Link
             href="/blogs/create"
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-orange-500 px-5 py-3 text-sm font-semibold text-white shadow-md transition-colors hover:bg-orange-600 shrink-0 self-start md:self-auto"
+            className="dh-btn-pill-primary px-6 py-3 text-sm shrink-0 self-start md:self-auto"
           >
-            + Chia sẻ trải nghiệm
+            + Chia sẻ trải nghiệm →
           </Link>
         </div>
       </div>
 
       {/* NỘI DUNG CHÍNH */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 space-y-8">
+      <div className="max-w-[1150px] mx-auto px-4 sm:px-6 pt-8 space-y-8">
         {/* THANH TÌM KIẾM VÀ BỘ LỌC DANH MỤC */}
-        <div className="bg-slate-900/95 rounded-2xl shadow-xl p-5 border border-slate-800 space-y-5">
+        <div className="bg-white rounded-2xl shadow-sm p-5 border border-[#0b2447]/10 space-y-5">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex-1">
-              <h2 className="text-lg font-bold text-white">
+              <h2 className="text-lg font-semibold text-[#1c3775]">
                 Bài Viết Cộng Đồng ({total})
               </h2>
-              <p className="text-slate-400 text-xs mt-0.5">
+              <p className="text-[#0b2447]/60 text-xs font-light mt-0.5">
                 Tìm kiếm theo tiêu đề, nội dung, tên quán, tác giả hoặc lọc theo chuyên mục
               </p>
             </div>
@@ -206,7 +207,7 @@ export default function BlogsClient({
             >
               <div className="relative flex-1 md:w-80">
                 <span
-                  className="absolute left-3.5 top-2.5 text-slate-400 pointer-events-none"
+                  className="absolute left-3.5 top-2.5 text-[#0078d1] pointer-events-none"
                   aria-hidden="true"
                 >
                   🔍
@@ -217,14 +218,14 @@ export default function BlogsClient({
                   placeholder="Tìm bài viết, quán ăn, tác giả..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-10 pr-9 py-2 bg-slate-800 border border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-orange-500 text-white placeholder-slate-400 text-sm"
+                  className="w-full pl-10 pr-9 py-2 bg-[#f2f6fb] border border-[#0b2447]/15 rounded-full focus:outline-none focus:ring-2 focus:ring-[#0078d1] text-[#17130e] placeholder-[#0b2447]/45 text-sm"
                 />
 
                 {search && (
                   <button
                     type="button"
                     onClick={handleClearSearch}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors text-xs"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#0b2447]/50 hover:text-[#1c3775] transition-colors text-xs"
                     title="Xóa từ khóa"
                     aria-label="Xóa từ khóa"
                   >
@@ -235,22 +236,22 @@ export default function BlogsClient({
 
               <button
                 type="submit"
-                className="bg-orange-500 text-white px-5 py-2 rounded-xl hover:bg-orange-600 font-semibold text-sm shadow-md shrink-0 transition-colors"
+                className="dh-btn-pill-primary px-6 py-2 text-sm shrink-0"
               >
-                Tìm kiếm
+                Tìm kiếm →
               </button>
             </form>
           </div>
 
           {/* BỘ LỌC THEO DANH MỤC */}
-          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-800/80">
+          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[#0b2447]/10">
             <button
               type="button"
               onClick={() => handleCategoryChange("")}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+              className={`rounded-full px-4 py-1.5 text-xs font-medium transition-colors ${
                 !category
-                  ? "bg-orange-500 text-white shadow-md shadow-orange-500/20"
-                  : "bg-slate-800 text-slate-300 border border-slate-700 hover:border-orange-500/50 hover:text-orange-400"
+                  ? "bg-[#0078d1] text-white shadow-sm"
+                  : "bg-[#f2f6fb] text-[#1c3775] border border-[#0b2447]/12 hover:border-[#0078d1] hover:text-[#0078d1]"
               }`}
             >
               Tất cả
@@ -261,10 +262,10 @@ export default function BlogsClient({
                 type="button"
                 key={c.id}
                 onClick={() => handleCategoryChange(String(c.id))}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                className={`rounded-full px-4 py-1.5 text-xs font-medium transition-colors ${
                   category === String(c.id)
-                    ? "bg-orange-500 text-white shadow-md shadow-orange-500/20"
-                    : "bg-slate-800 text-slate-300 border border-slate-700 hover:border-orange-500/50 hover:text-orange-400"
+                    ? "bg-[#0078d1] text-white shadow-sm"
+                    : "bg-[#f2f6fb] text-[#1c3775] border border-[#0b2447]/12 hover:border-[#0078d1] hover:text-[#0078d1]"
                 }`}
               >
                 {c.name}
@@ -275,35 +276,35 @@ export default function BlogsClient({
 
         {/* TRẠNG THÁI ĐANG CẬP NHẬT */}
         {isFetching && (
-          <div className="flex items-center gap-2 text-sm text-orange-400 font-medium">
-            <span className="h-2 w-2 animate-pulse rounded-full bg-orange-500" />
+          <div className="flex items-center gap-2 text-sm text-[#0078d1] font-medium">
+            <span className="h-2 w-2 animate-pulse rounded-full bg-[#0078d1]" />
             Đang cập nhật bài viết...
           </div>
         )}
 
         {/* THÔNG BÁO LỖI */}
         {error && (
-          <div className="rounded-2xl border border-red-500/30 bg-red-950/60 p-5 text-red-200">
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-5 text-red-700">
             <p className="font-semibold">Không thể tải danh sách bài viết</p>
-            <p className="mt-1 text-sm text-red-300">{error}</p>
+            <p className="mt-1 text-sm text-red-600">{error}</p>
           </div>
         )}
 
         {/* KHÔNG TÌM THẤY BÀI VIẾT */}
         {!error && blogs.length === 0 && (
-          <div className="text-center py-16 bg-slate-900/90 rounded-2xl border border-slate-800 shadow-sm space-y-3">
+          <div className="text-center py-16 bg-white rounded-2xl border border-[#0b2447]/10 shadow-sm space-y-3">
             <div className="text-4xl">🔎</div>
-            <p className="text-slate-200 font-semibold text-base">
+            <p className="text-[#1c3775] font-semibold text-base">
               Chưa tìm thấy bài viết phù hợp
             </p>
-            <p className="text-slate-400 text-sm">
+            <p className="text-[#0b2447]/60 text-sm font-light">
               Hãy thử từ khóa khác, chọn danh mục khác hoặc là người đầu tiên chia sẻ trải nghiệm.
             </p>
             {(debouncedSearch || category) && (
               <button
                 type="button"
                 onClick={clearFilters}
-                className="mt-2 inline-flex rounded-xl bg-orange-500 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-orange-600"
+                className="dh-btn-pill-primary mt-2 px-5 py-2 text-xs"
               >
                 Xóa bộ lọc
               </button>
@@ -323,10 +324,10 @@ export default function BlogsClient({
                 <Link
                   key={b.id}
                   href={`/blogs/${b.slug}`}
-                  className="group flex flex-col bg-slate-900 rounded-2xl border border-slate-800 shadow-md overflow-hidden transition-transform duration-200 hover:-translate-y-1 hover:border-orange-500/50"
+                  className="group flex flex-col bg-white rounded-2xl border border-[#0b2447]/10 shadow-sm overflow-hidden transition duration-200 hover:-translate-y-1 hover:border-[#0078d1] hover:shadow-md"
                 >
                   {/* ẢNH BÀI VIẾT */}
-                  <div className="h-48 w-full bg-slate-800 overflow-hidden relative shrink-0">
+                  <div className="aspect-video w-full bg-[#f2f6fb] overflow-hidden relative shrink-0">
                     {b.thumbnail ? (
                       <img
                         src={b.thumbnail}
@@ -336,36 +337,36 @@ export default function BlogsClient({
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300 ease-out"
                       />
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center text-5xl bg-slate-800">
+                      <div className="flex h-full w-full items-center justify-center text-5xl bg-[#f2f6fb]">
                         🍜
                       </div>
                     )}
 
                     {b.category_name && (
-                      <span className="absolute top-3 left-3 bg-slate-950/90 text-orange-400 border border-slate-700/80 text-[11px] font-bold px-2.5 py-1 rounded-lg shadow-sm">
+                      <span className="absolute top-3 left-3 bg-[#0078d1] text-white text-[11px] font-medium px-3 py-1 rounded-full shadow-xs">
                         {b.category_name}
                       </span>
                     )}
 
-                    <span className="absolute bottom-2.5 left-3 text-slate-100 text-[11px] font-medium bg-slate-950/85 px-2 py-0.5 rounded-md max-w-[85%] truncate">
+                    <span className="absolute bottom-2.5 left-3 text-white text-[11px] font-medium bg-[#1c3775]/90 px-2.5 py-0.5 rounded-full max-w-[85%] truncate">
                       📍 {b.place_name}
                     </span>
                   </div>
 
                   {/* THÔNG TIN BÀI VIẾT */}
-                  <div className="p-4 flex flex-col flex-grow justify-between gap-3 bg-slate-900">
+                  <div className="p-4 flex flex-col flex-grow justify-between gap-3 bg-white">
                     <div className="space-y-1.5">
-                      <h3 className="font-bold text-base text-slate-100 group-hover:text-orange-400 transition-colors line-clamp-2">
+                      <h3 className="font-semibold text-base text-[#1c3775] group-hover:text-[#0078d1] transition-colors line-clamp-2">
                         {b.title}
                       </h3>
 
-                      <p className="text-slate-400 text-xs leading-relaxed line-clamp-2 min-h-[2.5rem]">
+                      <p className="text-[#0b2447]/65 text-xs font-light leading-relaxed line-clamp-2 min-h-[2.5rem]">
                         {b.excerpt}
                       </p>
                     </div>
 
-                    <div className="flex items-center justify-between pt-2.5 border-t border-slate-800 text-xs text-slate-400">
-                      <span className="max-w-[50%] truncate font-medium text-slate-300">
+                    <div className="flex items-center justify-between pt-2.5 border-t border-[#0b2447]/10 text-xs text-[#0b2447]/60">
+                      <span className="max-w-[50%] truncate font-medium text-[#1c3775]">
                         ✍️ {b.author_name}
                       </span>
 
@@ -387,12 +388,12 @@ export default function BlogsClient({
                   type="button"
                   disabled={page <= 1 || isFetching}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-200 transition-colors hover:border-orange-500 hover:text-orange-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="rounded-full border border-[#0b2447]/15 bg-white px-5 py-2 text-sm font-medium text-[#1c3775] transition-colors hover:border-[#0078d1] hover:text-[#0078d1] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   ← Trước
                 </button>
 
-                <span className="text-sm font-medium text-slate-300">
+                <span className="text-sm font-medium text-[#1c3775]">
                   Trang {page}/{totalPages}
                 </span>
 
@@ -400,7 +401,7 @@ export default function BlogsClient({
                   type="button"
                   disabled={page >= totalPages || isFetching}
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                  className="rounded-xl border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-medium text-slate-200 transition-colors hover:border-orange-500 hover:text-orange-400 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="rounded-full border border-[#0b2447]/15 bg-white px-5 py-2 text-sm font-medium text-[#1c3775] transition-colors hover:border-[#0078d1] hover:text-[#0078d1] disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   Sau →
                 </button>

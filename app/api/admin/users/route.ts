@@ -15,7 +15,7 @@ export async function GET() {
 
     // Không truy vấn hoặc trả về trường password.
     const [users] = await pool.execute<RowDataPacket[]>(
-      "SELECT id, name, email, role, avatar, created_at FROM users ORDER BY created_at DESC",
+      "SELECT id, name, email, role, avatar, created_at FROM users ORDER BY id ASC",
     );
     return NextResponse.json({ success: true, data: { users } });
   } catch (error) {

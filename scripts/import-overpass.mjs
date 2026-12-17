@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import mysql from "mysql2/promise";
+import { buildDescriptionFromTags } from "./enrich-places.mjs";
 
 function loadEnvLocal() {
   const envPath = path.resolve(process.cwd(), ".env.local");
@@ -172,14 +173,32 @@ async function main() {
 
       const categoryId = mapCategoryId(item.tags);
       const provinceId = findProvinceId(item.latitude, inputArg);
-      const address = buildAddress(item.tags);
+      const address = buildAddress(item.tags).slice(0, 255);
       const rating = randomRating();
       const slug = makeSlug(item.name);
 
+      const rawPhone = item.tags.phone || item.tags["contact:phone"] || item.tags["contact:mobile"] || "";
+      let phone = rawPhone ? String(rawPhone).trim() : null;
+      if (phone && phone.length > 30) {
+        phone = phone.split(/[;,]/)[0].trim().slice(0, 30);
+      }
+
+      const rawWebsite = item.tags.website || item.tags["contact:website"] || item.tags["contact:facebook"] || "";
+      const website = rawWebsite ? String(rawWebsite).trim().slice(0, 300) : null;
+
+      const openingHours = item.tags.opening_hours
+        ? String(item.tags.opening_hours).trim().slice(0, 255)
+        : null;
+
+      const description = buildDescriptionFromTags(item.tags, {
+        name: item.name,
+        address,
+      });
+
       await pool.query(
-        `INSERT INTO places (name, slug, address, latitude, longitude, category_id, province_id, rating_average)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [item.name, slug, address, item.latitude, item.longitude, categoryId, provinceId, rating],
+        `INSERT INTO places (name, slug, address, description, latitude, longitude, phone, website, opening_hours, category_id, province_id, rating_average)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [item.name, slug, address, description, item.latitude, item.longitude, phone, website, openingHours, categoryId, provinceId, rating],
       );
       inserted++;
     }

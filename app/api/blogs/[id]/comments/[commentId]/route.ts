@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import type { RowDataPacket } from "mysql2";
 import { pool } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { analyzeCommentSentiment } from "@/lib/comment-sentiment";
+import { supportsSentimentVersion, COMMENT_SENTIMENT_VERSION } from "@/lib/sentiment-db";
 
 type Context = { params: Promise<{ id: string; commentId: string }> };
 
@@ -38,7 +40,19 @@ export async function PATCH(request: Request, context: Context) {
       );
     }
 
-    await pool.execute("UPDATE blog_comments SET content=? WHERE id=?", [content, commentId]);
+    const sentiment = analyzeCommentSentiment(content);
+    const hasSentimentVersion = await supportsSentimentVersion();
+    if (hasSentimentVersion) {
+      await pool.execute(
+        "UPDATE blog_comments SET content=?, sentiment=?, sentiment_analyzed_at=NOW(), sentiment_version=? WHERE id=?",
+        [content, sentiment, COMMENT_SENTIMENT_VERSION, commentId],
+      );
+    } else {
+      await pool.execute(
+        "UPDATE blog_comments SET content=?, sentiment=?, sentiment_analyzed_at=NOW() WHERE id=?",
+        [content, sentiment, commentId],
+      );
+    }
 
     return NextResponse.json({
       success: true,

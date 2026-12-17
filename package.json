@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test:sentiment": "node --experimental-strip-types --test tests/sentiment.test.ts"
   },
   "dependencies": {
     "@types/leaflet": "^1.9.23",

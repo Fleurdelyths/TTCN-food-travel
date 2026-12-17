@@ -16,11 +16,22 @@ type Comment = {
   user_id: number;
   parent_id: number | null;
   content: string;
+  sentiment?: "positive" | "negative" | "neutral" | "mixed";
   created_at: string;
   updated_at?: string;
   user_name: string;
   user_avatar: string | null;
 };
+
+type CommentStats = {
+  total: number;
+  positive: number;
+  negative: number;
+  neutral: number;
+  mixed: number;
+};
+
+type CommentSentiment = "positive" | "negative" | "neutral" | "mixed";
 
 type RelatedBlog = {
   id: number;
@@ -72,6 +83,13 @@ const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
   rejected: { label: "Bị từ chối", cls: "bg-red-50 text-red-700 border border-red-200" },
 };
 
+const SENTIMENT_BADGE: Record<string, { label: string; cls: string }> = {
+  positive: { label: "Tích cực", cls: "bg-emerald-50 text-emerald-700 border border-emerald-200" },
+  negative: { label: "Tiêu cực", cls: "bg-red-50 text-red-700 border border-red-200" },
+  neutral: { label: "Trung lập", cls: "bg-gray-100 text-gray-700 border border-gray-200" },
+  mixed: { label: "Hỗn hợp", cls: "bg-orange-50 text-orange-700 border border-orange-200" },
+};
+
 export default function BlogDetailPage({
   params,
 }: {
@@ -84,6 +102,22 @@ export default function BlogDetailPage({
 
   const [blog, setBlog] = useState<Blog | null>(null);
   const [comments, setComments] = useState<Comment[]>([]);
+  const [commentStats, setCommentStats] = useState<CommentStats>({
+    total: 0,
+    positive: 0,
+    negative: 0,
+    neutral: 0,
+    mixed: 0,
+  });
+  const [commentTotal, setCommentTotal] = useState(0);
+  const [commentPage, setCommentPage] = useState(1);
+  const [commentPageSize] = useState(10);
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [sentimentFilter, setSentimentFilter] = useState("all");
+  const [mineOnly, setMineOnly] = useState(false);
+  const [sortOrder, setSortOrder] = useState("newest");
+  const [searchInput, setSearchInput] = useState("");
+  const [searchDebounced, setSearchDebounced] = useState("");
   const [user, setUser] = useState<{
     id: number;
     name: string;
@@ -102,13 +136,46 @@ export default function BlogDetailPage({
   const [copied, setCopied] = useState(false);
   const [thumbError, setThumbError] = useState(false);
 
-  const loadComments = useCallback(async (blogId: number) => {
-    const r = await fetch(`/api/blogs/${blogId}/comments`);
+  const loadComments = useCallback(async (
+    blogId: number,
+    options?: { page?: number; search?: string; sentiment?: string; mine?: boolean; sort?: string },
+  ) => {
+    setCommentsLoading(true);
+    const params = new URLSearchParams({
+      page: String(options?.page || 1),
+      limit: "10",
+      sentiment: options?.sentiment || "all",
+      sort: options?.sort || "newest",
+    });
+    if (options?.search) params.set("search", options.search);
+    if (options?.mine) params.set("mine", "1");
+    const r = await fetch(`/api/blogs/${blogId}/comments?${params.toString()}`);
     const d = await r.json();
     if (d.success) {
-      setComments(d.data);
+      setComments(d.data.comments);
+      setCommentStats(d.data.stats);
+      setCommentTotal(d.data.total);
+      setCommentPage(d.data.page);
     }
+    setCommentsLoading(false);
   }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSearchDebounced(searchInput), 350);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
+
+  useEffect(() => {
+    if (!blog) return;
+    setCommentPage(1);
+    void loadComments(blog.id, {
+      page: 1,
+      search: searchDebounced,
+      sentiment: sentimentFilter,
+      mine: mineOnly,
+      sort: sortOrder,
+    });
+  }, [blog, searchDebounced, sentimentFilter, mineOnly, sortOrder, loadComments]);
 
   useEffect(() => {
     if (loadedBlogId.current === id) return;
@@ -223,7 +290,13 @@ export default function BlogDetailPage({
 
       setContent("");
       setReplyId(null);
-      await loadComments(blog.id);
+      await loadComments(blog.id, {
+        page: commentPage,
+        search: searchDebounced,
+        sentiment: sentimentFilter,
+        mine: mineOnly,
+        sort: sortOrder,
+      });
       setFeedback({ type: "success", text: "Đã đăng bình luận của bạn." });
     } catch (e) {
       setFeedback({
@@ -260,7 +333,13 @@ export default function BlogDetailPage({
 
       setEditingCommentId(null);
       setEditingContent("");
-      await loadComments(blog.id);
+      await loadComments(blog.id, {
+        page: commentPage,
+        search: searchDebounced,
+        sentiment: sentimentFilter,
+        mine: mineOnly,
+        sort: sortOrder,
+      });
       setFeedback({ type: "success", text: "Đã cập nhật bình luận." });
     } catch (e) {
       setFeedback({
@@ -291,7 +370,13 @@ export default function BlogDetailPage({
         throw new Error(d.message || "Không thể xóa bình luận.");
       }
 
-      await loadComments(blog.id);
+      await loadComments(blog.id, {
+        page: commentPage,
+        search: searchDebounced,
+        sentiment: sentimentFilter,
+        mine: mineOnly,
+        sort: sortOrder,
+      });
       setFeedback({ type: "success", text: "Đã xóa bình luận." });
     } catch (e) {
       setFeedback({
@@ -356,6 +441,28 @@ export default function BlogDetailPage({
 
   const canEditBlog = blog.is_owner || user?.role === "ADMIN";
   const replyTarget = replyId ? comments.find((c) => c.id === replyId) : null;
+  const filteredCommentPages = Math.max(1, Math.ceil(commentTotal / commentPageSize));
+
+  function resetCommentFilters() {
+    setSearchInput("");
+    setSearchDebounced("");
+    setSentimentFilter("all");
+    setMineOnly(false);
+    setSortOrder("newest");
+    setCommentPage(1);
+  }
+
+  function changeCommentPage(page: number) {
+    if (!blog || page < 1 || page > filteredCommentPages) return;
+    setCommentPage(page);
+    void loadComments(blog.id, {
+      page,
+      search: searchDebounced,
+      sentiment: sentimentFilter,
+      mine: mineOnly,
+      sort: sortOrder,
+    });
+  }
 
   return (
     <div className="min-h-screen bg-[#f2f6fb] pb-16 pt-6 sm:pt-8 px-4 sm:px-6 text-[#17130e]">
@@ -468,7 +575,7 @@ export default function BlogDetailPage({
 
               <div className="flex items-center gap-4 text-xs sm:text-sm text-[#0b2447]/65 tabular-nums">
                 <span>👁 {blog.view_count} lượt xem</span>
-                <span>💬 {comments.length} bình luận</span>
+                <span>💬 {commentStats.total} bình luận</span>
               </div>
             </div>
           </header>
@@ -586,7 +693,7 @@ export default function BlogDetailPage({
               </button>
 
               <span className="text-sm text-[#0b2447]/65">
-                💬 {comments.length} bình luận
+                💬 {commentStats.total} bình luận
               </span>
             </div>
 
@@ -618,10 +725,103 @@ export default function BlogDetailPage({
         <section className="rounded-2xl border border-[#0b2447]/10 bg-white p-5 sm:p-8 shadow-sm space-y-6">
           <div>
             <h2 className="text-xl sm:text-2xl font-bold text-[#1c3775]">
-              Bình luận ({comments.length})
+              Bình luận ({commentStats.total})
             </h2>
             <p className="mt-1 text-xs sm:text-sm text-[#0b2447]/65">
               Chia sẻ cảm nhận lịch sự và hữu ích cùng cộng đồng Food &amp; Travel.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            {[
+              { label: "Tổng", value: commentStats.total, cls: "bg-[#f2f6fb] text-[#1c3775] border-[#0b2447]/10" },
+              { label: "Tích cực", value: commentStats.positive, cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+              { label: "Tiêu cực", value: commentStats.negative, cls: "bg-red-50 text-red-700 border-red-200" },
+              { label: "Trung lập", value: commentStats.neutral, cls: "bg-gray-100 text-gray-700 border-gray-200" },
+              { label: "Hỗn hợp", value: commentStats.mixed, cls: "bg-orange-50 text-orange-700 border-orange-200" },
+            ].map((item) => (
+              <div key={item.label} className={`rounded-xl border px-3 py-3 text-center ${item.cls}`}>
+                <p className="text-lg font-bold tabular-nums">{item.value}</p>
+                <p className="text-[11px] font-medium">{item.label}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-3 rounded-2xl border border-[#0b2447]/10 bg-[#f9fbfd] p-4">
+            <div className="flex flex-col gap-3 lg:flex-row">
+              <div className="relative flex-1">
+                <input
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder="Tìm theo nội dung hoặc tên người dùng..."
+                  className="w-full rounded-xl border border-[#0b2447]/15 bg-white px-3 py-2.5 pr-10 text-sm outline-none focus:border-[#0078d1] focus:ring-2 focus:ring-[#0078d1]/20"
+                />
+                {searchInput && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchInput("")}
+                    aria-label="Xóa tìm kiếm"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#0b2447]/50 hover:text-red-600"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              <select
+                value={sortOrder}
+                onChange={(e) => setSortOrder(e.target.value)}
+                aria-label="Sắp xếp bình luận"
+                className="rounded-xl border border-[#0b2447]/15 bg-white px-3 py-2.5 text-sm text-[#1c3775]"
+              >
+                <option value="newest">Mới nhất</option>
+                <option value="oldest">Cũ nhất</option>
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                ["all", "Tất cả"],
+                ["positive", "Tích cực"],
+                ["negative", "Tiêu cực"],
+                ["neutral", "Trung lập"],
+                ["mixed", "Hỗn hợp"],
+              ].map(([value, label]) => (
+                <button
+                  type="button"
+                  key={value}
+                  onClick={() => setSentimentFilter(value)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                    sentimentFilter === value
+                      ? "bg-[#1c3775] text-white"
+                      : "border border-[#0b2447]/15 bg-white text-[#1c3775] hover:border-[#0078d1]"
+                  }`}
+                >
+                  {label} ({value === "all" ? commentStats.total : commentStats[value as CommentSentiment]})
+                </button>
+              ))}
+              {user && (
+                <button
+                  type="button"
+                  onClick={() => setMineOnly((current) => !current)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-semibold ${
+                    mineOnly
+                      ? "bg-[#0078d1] text-white"
+                      : "border border-[#0b2447]/15 bg-white text-[#1c3775]"
+                  }`}
+                >
+                  Bình luận của tôi
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={resetCommentFilters}
+                className="ml-auto rounded-full border border-[#0b2447]/15 bg-white px-3 py-1.5 text-xs font-semibold text-[#1c3775] hover:border-[#0078d1]"
+              >
+                Đặt lại bộ lọc
+              </button>
+            </div>
+            <p className="text-xs text-[#0b2447]/55">
+              Đang hiển thị {commentTotal} kết quả sau khi áp dụng bộ lọc.
             </p>
           </div>
 
@@ -693,9 +893,17 @@ export default function BlogDetailPage({
 
           {/* DANH SÁCH BÌNH LUẬN */}
           <div className="space-y-5">
-            {roots.length === 0 ? (
+            {commentsLoading ? (
+              <div className="space-y-3 animate-pulse">
+                {[1, 2, 3].map((item) => (
+                  <div key={item} className="h-24 rounded-2xl bg-[#eef3f8]" />
+                ))}
+              </div>
+            ) : roots.length === 0 ? (
               <div className="rounded-xl border border-dashed border-[#0b2447]/15 py-10 text-center text-sm text-[#0b2447]/60">
-                Chưa có bình luận nào. Hãy là người đầu tiên chia sẻ cảm nhận!
+                {commentStats.total === 0
+                  ? "Chưa có bình luận nào. Hãy là người đầu tiên chia sẻ cảm nhận!"
+                  : "Không tìm thấy bình luận phù hợp với bộ lọc hiện tại."}
               </div>
             ) : (
               roots.map((c) => {
@@ -731,6 +939,11 @@ export default function BlogDetailPage({
                               {isEdited ? " (đã chỉnh sửa)" : ""}
                             </time>
                           </div>
+                          {c.sentiment && SENTIMENT_BADGE[c.sentiment] && (
+                            <span className={`ml-auto rounded-full px-2.5 py-1 text-[10px] font-bold ${SENTIMENT_BADGE[c.sentiment].cls}`}>
+                              {SENTIMENT_BADGE[c.sentiment].label}
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -843,6 +1056,11 @@ export default function BlogDetailPage({
                                 {isReplyEdited ? " (đã chỉnh sửa)" : ""}
                               </time>
                             </div>
+                            {reply.sentiment && SENTIMENT_BADGE[reply.sentiment] && (
+                              <span className={`ml-auto rounded-full px-2.5 py-1 text-[10px] font-bold ${SENTIMENT_BADGE[reply.sentiment].cls}`}>
+                                {SENTIMENT_BADGE[reply.sentiment].label}
+                              </span>
+                            )}
                           </div>
 
                           {editingCommentId === reply.id ? (
@@ -913,6 +1131,29 @@ export default function BlogDetailPage({
                   </div>
                 );
               })
+            )}
+            {!commentsLoading && filteredCommentPages > 1 && (
+              <div className="flex items-center justify-center gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={commentPage <= 1}
+                  onClick={() => changeCommentPage(commentPage - 1)}
+                  className="rounded-full border border-[#0b2447]/15 px-3 py-1.5 text-xs font-semibold text-[#1c3775] disabled:opacity-40"
+                >
+                  Trước
+                </button>
+                <span className="text-xs text-[#0b2447]/60">
+                  Trang {commentPage}/{filteredCommentPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={commentPage >= filteredCommentPages}
+                  onClick={() => changeCommentPage(commentPage + 1)}
+                  className="rounded-full border border-[#0b2447]/15 px-3 py-1.5 text-xs font-semibold text-[#1c3775] disabled:opacity-40"
+                >
+                  Sau
+                </button>
+              </div>
             )}
           </div>
         </section>

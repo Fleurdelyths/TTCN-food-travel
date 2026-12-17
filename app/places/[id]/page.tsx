@@ -16,6 +16,7 @@ interface PlaceDetail {
   description?: string;
   opening_hours?: string;
   phone_number?: string;
+  website?: string;
   latitude?: number | string | null;
   longitude?: number | string | null;
   like_count?: number;
@@ -447,8 +448,9 @@ export default function PlaceDetailPage({
               Khoảng giá
             </span>
             <span className="text-lg font-bold text-orange-600">
-              {place.price_min?.toLocaleString("vi-VN")} -{" "}
-              {place.price_max?.toLocaleString("vi-VN")} VNĐ
+              {place.price_min != null && place.price_max != null
+                ? `${place.price_min.toLocaleString("vi-VN")} - ${place.price_max.toLocaleString("vi-VN")} VNĐ`
+                : "Chưa cập nhật"}
             </span>
           </div>
 
@@ -465,9 +467,42 @@ export default function PlaceDetailPage({
             <span className="text-xs text-gray-400 block uppercase">
               Số điện thoại
             </span>
-            <span className="text-sm font-medium text-gray-700">
-              {place.phone_number || "Chưa cập nhật"}
+            {place.phone_number ? (
+              <a
+                href={`tel:${place.phone_number.replace(/\s+/g, "")}`}
+                className="text-sm font-medium text-orange-600 hover:underline"
+              >
+                {place.phone_number}
+              </a>
+            ) : (
+              <span className="text-sm font-medium text-gray-700">
+                Chưa cập nhật
+              </span>
+            )}
+          </div>
+
+          <div>
+            <span className="text-xs text-gray-400 block uppercase">
+              Website
             </span>
+            {place.website ? (
+              <a
+                href={
+                  /^https?:\/\//i.test(place.website)
+                    ? place.website
+                    : `https://${place.website}`
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-sm font-medium text-blue-600 hover:underline break-all"
+              >
+                {place.website}
+              </a>
+            ) : (
+              <span className="text-sm font-medium text-gray-700">
+                Chưa cập nhật
+              </span>
+            )}
           </div>
         </div>
       </div>
